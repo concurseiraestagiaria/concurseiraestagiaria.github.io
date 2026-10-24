@@ -20,7 +20,8 @@ data/provas.js        lista de provas (TJMS 2022, 2024, 2025)
 data/questoes.js      180 questões das provas (gerado dos PDFs)
 provas/               PDFs originais (cadernos tipos 1–4 e gabaritos)
 data/flashcards.js    cards
-data/leis/cf88.js     CF/88 (seleção) — uma lei por arquivo
+data/leis/cf88.js     CF/88 (texto integral, com 🔥 e “caiu no TJMS”) — uma lei por arquivo
+data/leis/lei3310.js  Estatuto dos Servidores do PJMS (Lei 3.310/2006, consolidado ALEMS)
 ```
 
 ## Como adicionar conteúdo

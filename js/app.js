@@ -507,7 +507,7 @@ ${esc(x.comentario)}</div>`;
       </div>
       <div class="card" style="margin-top:1rem">
         <h2>Adicionar outra lei</h2>
-        <p class="small muted">Copie o texto do Planalto (ex.: CPC, CPP, Estatuto dos Servidores de MS, Código de Organização Judiciária de MS) e cole — o site separa artigo por artigo.</p>
+        <p class="small muted">Copie o texto do Planalto (ex.: CPC, CPP, Código de Organização Judiciária de MS) e cole — o site separa artigo por artigo.</p>
         <a class="btn primary" href="#/importar">Importar lei</a>
       </div>`;
   }
@@ -532,6 +532,7 @@ ${esc(x.comentario)}</div>`;
         <div class="row">
           <span class="rot">${esc(d.rotulo)}</span>
           ${d.quente ? `<span class="chip accent">🔥 muito cobrado</span>` : ""}
+          ${d.caiu ? `<span class="chip">📝 caiu: ${esc(d.caiu)}</span>` : ""}
           <span class="spacer"></span>
           <button class="star" data-star="${esc(d.id)}" title="Marcar para revisar">${ls.estrelas[d.id] ? "⭐" : "☆"}</button>
         </div>
@@ -562,6 +563,10 @@ ${esc(x.comentario)}</div>`;
         : `<div class="card empty">Nenhum trecho marcado. Toque na ☆ de um dispositivo para guardar aqui.</div>`;
     } else {
       let lista = lei.dispositivos;
+      const tituloDe = (d) => (d.secao || "").split(" › ")[0];
+      const titulos = unique(lei.dispositivos.map(tituloDe).filter(Boolean));
+      const titulo = q.get("titulo") || "";
+      if (titulo) lista = lista.filter((d) => tituloDe(d) === titulo);
       if (busca) {
         const b = busca.toLowerCase();
         lista = lista.filter((d) => (d.rotulo + " " + d.texto).toLowerCase().includes(b));
@@ -571,6 +576,10 @@ ${esc(x.comentario)}</div>`;
           <input id="buscaInput" type="search" placeholder="Buscar na lei (ex.: habeas, estáveis)" value="${esc(busca)}" style="flex:1">
           <button class="btn">Buscar</button>
         </form>
+        ${titulos.length > 1 ? `<select id="tituloSel" style="width:100%;margin-bottom:1rem">
+          <option value="">Todos os títulos</option>
+          ${titulos.map((t) => `<option ${t === titulo ? "selected" : ""}>${esc(t)}</option>`).join("")}
+        </select>` : ""}
         <div class="card">${lista.length ? lista.map((d) => itemHtml(d, true)).join("") : `<div class="empty">Nada encontrado.</div>`}</div>`;
     }
 
@@ -618,7 +627,11 @@ ${esc(x.comentario)}</div>`;
     const form = document.getElementById("buscaForm");
     if (form) form.onsubmit = (e) => {
       e.preventDefault();
-      location.hash = `#/lei/${lei.id}?aba=${aba}&busca=${encodeURIComponent(document.getElementById("buscaInput").value)}`;
+      location.hash = `#/lei/${lei.id}?aba=${aba}&busca=${encodeURIComponent(document.getElementById("buscaInput").value)}${q.get("titulo") ? `&titulo=${encodeURIComponent(q.get("titulo"))}` : ""}`;
+    };
+    const sel = document.getElementById("tituloSel");
+    if (sel) sel.onchange = () => {
+      location.hash = `#/lei/${lei.id}?aba=${aba}${busca ? `&busca=${encodeURIComponent(busca)}` : ""}${sel.value ? `&titulo=${encodeURIComponent(sel.value)}` : ""}`;
     };
     $app.querySelectorAll("[data-star]").forEach((b) => b.onclick = () => {
       const id = b.dataset.star;

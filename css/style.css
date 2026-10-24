@@ -87,6 +87,7 @@ p { margin: 0 0 1em; }
   font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block;
 }
 .btn:hover { border-color: var(--accent); }
+.btn:disabled { opacity: .4; cursor: default; border-color: var(--border); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 @media (prefers-color-scheme: dark) { .btn.primary { color: #17161a; } }
 .btn.ok { border-color: var(--ok); color: var(--ok); }
@@ -130,5 +131,40 @@ label { display: block; font-weight: 600; margin: .75rem 0 .25rem; }
 .dispositivo.lido .txt { color: var(--muted); }
 mark { background: var(--accent-soft); color: inherit; padding: 0 .1em; border-radius: 3px; }
 
+/* Questões de prova */
+.enun { white-space: pre-line; margin: .9rem 0; }
+.enun u, .alt u { text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.texto-apoio { margin-top: .9rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.texto-apoio summary { cursor: pointer; padding: .6rem .8rem; font-weight: 600; color: var(--accent); }
+.texto-apoio .enun { padding: 0 .8rem .8rem; margin: 0; font-family: Georgia, "Times New Roman", serif; }
+.alts { display: grid; gap: .5rem; }
+.alt-row { display: flex; gap: .4rem; align-items: stretch; }
+.alt {
+  flex: 1; display: flex; gap: .7rem; align-items: flex-start; text-align: left;
+  font: inherit; color: var(--text); background: var(--surface); cursor: pointer;
+  border: 1px solid var(--border); border-radius: 10px; padding: .65rem .8rem;
+}
+.alt:hover:not(:disabled) { border-color: var(--accent); }
+.alt:disabled { cursor: default; }
+.alt .letra {
+  flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface-2); font-weight: 700; font-size: .9rem;
+}
+.alt.certa { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--surface)); }
+.alt.certa .letra { background: var(--ok); color: #fff; }
+.alt.errada { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
+.alt.errada .letra { background: var(--bad); color: #fff; }
+.alt.riscada > span:last-child { text-decoration: line-through; opacity: .45; }
+.riscar { flex: none; width: 2.2rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); cursor: pointer; }
+.feedback { border-left: 4px solid var(--muted); }
+.feedback.ok { border-left-color: var(--ok); }
+.feedback.bad { border-left-color: var(--bad); }
+
 .notice { border-left: 4px solid var(--warn); }
 .empty { text-align: center; padding: 2rem 1rem; color: var(--muted); }
+
+/* Flashcard feito de questão de prova: texto longo, alinhado à esquerda */
+.flash.questao { text-align: left; font-size: 1rem; justify-content: flex-start; user-select: text; }
+.flash.questao .enun { font-weight: 500; }
+.alts-lista { display: grid; gap: .35rem; }
+.alts-lista strong { color: var(--accent); }

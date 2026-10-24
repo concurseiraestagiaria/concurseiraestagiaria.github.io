@@ -13,7 +13,7 @@
     return defaultState();
   }
   function defaultState() {
-    return { cards: {}, leis: {}, dias: {}, customCards: [], customLeis: [], porDiaPadrao: 4 };
+    return { cards: {}, questoes: {}, leis: {}, dias: {}, customCards: [], customLeis: [], porDiaPadrao: 4 };
   }
   let state = load();
   function save() {
@@ -51,9 +51,42 @@
 
   // ───────── Dados ─────────
   const provas = () => window.PROVAS || [];
-  const allCards = () => [...(window.FLASHCARDS || []), ...state.customCards];
+  const questoes = () => window.QUESTOES || [];
+  // estatística de questões respondidas (anuladas não contam)
+  function statsQuestoes(lista) {
+    const validas = lista.filter((x) => !x.anulada);
+    const resp = validas.filter((x) => state.questoes[x.id]);
+    const acertos = resp.filter((x) => state.questoes[x.id].ok).length;
+    return { total: validas.length, resp: resp.length, acertos, pct: resp.length ? Math.round((acertos / resp.length) * 100) : 0 };
+  }
+  // Toda questão válida das provas vira um flashcard (frente = questão, verso = resposta + comentário).
+  const cardsDeProva = () => questoes().filter((x) => !x.anulada).map((x) => ({
+    id: "q:" + x.id, materia: x.materia, tema: x.tema, provas: [x.prova], questao: x
+  }));
+  // cards antigos criados pelo botão "+ Flashcard" das questões já estão em cardsDeProva
+  const allCards = () => [...cardsDeProva(), ...(window.FLASHCARDS || []),
+    ...state.customCards.filter((c) => !c.id.startsWith("meu-tjms-"))];
+  const ORDEM = ["Língua Portuguesa", "Legislação", "Direito Constitucional", "Direito Administrativo", "Direito Civil",
+    "Direito Processual Civil", "Direito Penal", "Direito Processual Penal", "Legislação Especial"];
+  const ordemMateria = (a, b) => ((ORDEM.indexOf(a) + 1 || 99) - (ORDEM.indexOf(b) + 1 || 99)) || a.localeCompare(b);
+  const origem = (c) => c.questao ? `📝 ${provas().find((p) => p.id === c.questao.prova)?.sigla || c.questao.prova} · Q${c.questao.n}`
+    : c.id.startsWith("meu-") ? "Meu card" : "Resumo";
+  function frenteHtml(c) {
+    if (!c.questao) return `<div class="q">${esc(c.q)}</div>`;
+    const x = c.questao;
+    return `${x.texto && window.TEXTOS[x.texto] ? `<details class="texto-apoio"><summary>📄 Ler o texto da questão</summary><div class="enun">${window.TEXTOS[x.texto]}</div></details>` : ""}
+      <div class="enun">${x.enunciado}</div>
+      <div class="alts-lista">${Object.entries(x.alternativas).map(([L, t]) => `<div><strong>${L})</strong> ${t}</div>`).join("")}</div>`;
+  }
+  function versoHtml(c) {
+    if (!c.questao) return `<div class="a">${esc(c.a)}</div>`;
+    const x = c.questao;
+    return `<div class="a"><strong>Resposta: ${x.gabarito})</strong> ${x.alternativas[x.gabarito]}
+
+${esc(x.comentario)}</div>`;
+  }
   const allLeis = () => [...(window.LEIS || []), ...state.customLeis];
-  const materias = () => unique(allCards().map((c) => c.materia)).sort((a, b) => a.localeCompare(b));
+  const materias = () => unique(allCards().map((c) => c.materia)).sort(ordemMateria);
   const vencido = (c) => { const s = state.cards[c.id]; return !s || s.due <= hoje(); };
   const novo = (c) => !state.cards[c.id];
 
@@ -80,10 +113,10 @@
     const { parts, q } = parseHash();
     const rota = parts[0] || "inicio";
     document.querySelectorAll("[data-nav]").forEach((a) => {
-      const ativo = a.dataset.nav === rota || (rota === "lei" && a.dataset.nav === "leis") || (rota === "estudar" && a.dataset.nav === "flashcards") || (rota === "importar" && a.dataset.nav === "leis");
+      const ativo = a.dataset.nav === rota || (rota === "lei" && a.dataset.nav === "leis") || (rota === "estudar" && a.dataset.nav === "flashcards") || (rota === "importar" && a.dataset.nav === "leis") || (rota === "questoes" && a.dataset.nav === "provas");
       a.classList.toggle("active", ativo);
     });
-    const views = { inicio: viewInicio, flashcards: viewFlashcards, estudar: viewEstudar, provas: viewProvas, leis: viewLeis, lei: viewLei, importar: viewImportar, meus: viewMeus };
+    const views = { inicio: viewInicio, flashcards: viewFlashcards, estudar: viewEstudar, provas: viewProvas, questoes: viewQuestoes, leis: viewLeis, lei: viewLei, importar: viewImportar, meus: viewMeus };
     (views[rota] || viewInicio)(parts, q);
     window.scrollTo(0, 0);
   }
@@ -96,6 +129,7 @@
     const novos = cards.filter(novo).length;
     const leis = allLeis();
     const dominados = cards.filter((c) => (state.cards[c.id]?.box || 0) >= 4).length;
+    const sq = statsQuestoes(questoes());
 
     const leiHtml = leis.map((lei) => {
       const { feitos, pendentes } = leituraDeHoje(lei);
@@ -109,16 +143,18 @@
 
     $app.innerHTML = `
       <h1>Bons estudos! 📚</h1>
-      <p class="muted">Um pouco por dia: lei seca + flashcards. Constância vence volume.</p>
+      <p class="muted">Um pouco por dia: lei seca, questões de prova e flashcards. Constância vence volume.</p>
       <div class="grid">
         <div class="tile"><div class="muted small">Sequência</div><div class="big">🔥 ${streak()} dia(s)</div><div class="small muted">dias seguidos estudando</div></div>
         <a class="tile" href="#/estudar?modo=revisao"><div class="muted small">Cards para hoje</div><div class="big">${vencidos + novos}</div><div class="small muted">${vencidos} revisão(ões) · ${novos} novo(s) · ${dominados} dominados</div></a>
+        <a class="tile" href="#/provas"><div class="muted small">Questões de prova</div><div class="big">${sq.resp}/${sq.total}</div><div class="small muted">${sq.resp ? `${sq.pct}% de acerto` : "TJMS 2022, 2024 e 2025"}</div></a>
         ${leiHtml}
       </div>
       <div class="card" style="margin-top:1rem">
         <h2>Começar agora</h2>
         <div class="row">
-          <a class="btn primary" href="#/estudar?modo=revisao">Revisar cards do dia</a>
+          <a class="btn primary" href="#/questoes?filtro=pendentes">Resolver questões</a>
+          <a class="btn" href="#/estudar?modo=revisao">Revisar cards do dia</a>
           ${leis[0] ? `<a class="btn" href="#/lei/${esc(leis[0].id)}">Ler lei seca de hoje</a>` : ""}
           <a class="btn" href="#/flashcards">Escolher matéria</a>
         </div>
@@ -133,9 +169,11 @@
       const v = cs.filter(vencido).length;
       const dom = cs.filter((c) => (state.cards[c.id]?.box || 0) >= 4).length;
       const pct = Math.round((dom / cs.length) * 100);
+      const nq = cs.filter((c) => c.questao).length, nt = unique(cs.map((c) => c.tema)).length;
       return `<a class="tile" href="#/estudar?materia=${encodeURIComponent(m)}">
         <h3>${esc(m)}</h3>
-        <div class="small muted">${cs.length} cards · ${v} para revisar</div>
+        <div class="small muted">${nq} questões de prova${cs.length > nq ? ` + ${cs.length - nq} resumos` : ""} · ${nt} temas</div>
+        <div class="small muted">${v} para revisar hoje</div>
         <div class="progress" style="margin-top:.5rem"><span style="width:${pct}%"></span></div>
         <div class="small muted">${pct}% dominado</div>
       </a>`;
@@ -143,7 +181,7 @@
 
     $app.innerHTML = `
       <h1>Flashcards</h1>
-      <p class="muted">Toque no card para ver a resposta. “Errei” volta ainda hoje; “Acertei” espaça a revisão (1, 3, 7, 15, 30 dias).</p>
+      <p class="muted">Todas as questões das provas do TJMS (2022, 2024 e 2025) juntas, por matéria e tema. Toque no card para ver a resposta. “Errei” volta ainda hoje; “Acertei” espaça a revisão (1, 3, 7, 15, 30 dias).</p>
       <div class="row" style="margin-bottom:1rem">
         <a class="btn primary" href="#/estudar?modo=revisao">Revisar todos os vencidos</a>
         <a class="btn" href="#/estudar?modo=todos">Estudar tudo (embaralhado)</a>
@@ -161,7 +199,7 @@
     let base = allCards();
     if (materia) base = base.filter((c) => c.materia === materia);
     if (prova) base = base.filter((c) => (c.provas || []).includes(prova));
-    const temas = unique(base.map((c) => c.tema));
+    const temas = unique(base.map((c) => c.tema)).sort((a, b) => a.localeCompare(b));
     if (tema) base = base.filter((c) => c.tema === tema);
 
     let fila = modo === "todos" ? [...base] : base.filter(vencido);
@@ -198,9 +236,50 @@
     if (sel) sel.onchange = () => { location.hash = linkFiltro({ tema: sel.value || null }); };
 
     const area = document.getElementById("area");
+    const NOMES = ["Errei", "Difícil", "Acertei"];
+    const hist = []; // cards já respondidos nesta sessão: { c, r }
+    let pos = -1;    // -1 = card atual da fila; >= 0 = revendo hist[pos]
+
+    function navHtml(podeVoltar, avancar) {
+      return `<div class="row" style="margin-top:.75rem">
+        <button class="btn sm" id="voltar" ${podeVoltar ? "" : "disabled"}>← Anterior</button>
+        <span class="spacer"></span>
+        ${avancar ? `<button class="btn sm" id="avancar">${avancar} →</button>` : ""}
+      </div>`;
+    }
+    function ligarNav() {
+      const v = document.getElementById("voltar"), a = document.getElementById("avancar");
+      if (v) v.onclick = voltar;
+      if (a) a.onclick = avancar;
+    }
+    function voltar() {
+      if (pos === -1 && hist.length) pos = hist.length - 1;
+      else if (pos > 0) pos--;
+      mostrar();
+    }
+    function avancar() {
+      if (pos >= 0) { pos = pos + 1 < hist.length ? pos + 1 : -1; }
+      else if (fila.length > 1) fila.push(fila.shift()); // pular: vai para o fim da fila
+      mostrar();
+    }
+
     function mostrar() {
       document.getElementById("bar").style.width = total ? `${Math.round((feitos / total) * 100)}%` : "100%";
       document.getElementById("contador").textContent = total ? `${feitos} de ${total} · ${fila.length} na fila` : "";
+
+      if (pos >= 0) { // revendo um card anterior
+        const { c, r } = hist[pos];
+        area.innerHTML = `
+          <div class="card flash">
+            <div><span class="chip accent">${esc(c.materia)}</span><span class="chip">${esc(c.tema)}</span><span class="chip">${esc(origem(c))}</span><span class="chip">você marcou: ${NOMES[r]}</span></div>
+            ${frenteHtml(c)}
+            ${versoHtml(c)}
+          </div>
+          ${navHtml(pos > 0, pos + 1 < hist.length ? "Próximo" : "Voltar ao atual")}`;
+        ligarNav();
+        return;
+      }
+
       const c = fila[0];
       if (!c) {
         area.innerHTML = total
@@ -212,17 +291,19 @@
       }
       const s = state.cards[c.id];
       area.innerHTML = `
-        <div class="card flash" id="flash">
-          <div><span class="chip accent">${esc(c.materia)}</span><span class="chip">${esc(c.tema)}</span>${s ? `<span class="chip">caixa ${s.box}</span>` : `<span class="chip">novo</span>`}</div>
-          <div class="q">${esc(c.q)}</div>
+        <div class="card flash ${c.questao ? "questao" : ""}" id="flash">
+          <div><span class="chip accent">${esc(c.materia)}</span><span class="chip">${esc(c.tema)}</span><span class="chip">${esc(origem(c))}</span>${s ? `<span class="chip">caixa ${s.box}</span>` : `<span class="chip">novo</span>`}</div>
+          ${frenteHtml(c)}
           <div class="hint">toque para ver a resposta</div>
         </div>
-        <div id="botoes"></div>`;
+        <div id="botoes"></div>
+        ${navHtml(hist.length > 0, fila.length > 1 ? "Pular" : "")}`;
+      ligarNav();
       const flash = document.getElementById("flash");
-      flash.onclick = () => {
-        if (flash.querySelector(".a")) return;
+      flash.onclick = (e) => {
+        if (flash.querySelector(".a") || e.target.closest("details")) return;
         flash.querySelector(".hint").remove();
-        flash.insertAdjacentHTML("beforeend", `<div class="a">${esc(c.a)}</div>`);
+        flash.insertAdjacentHTML("beforeend", versoHtml(c));
         document.getElementById("botoes").innerHTML = `
           <div class="answer-bar">
             <button class="btn bad" data-r="0">Errei</button>
@@ -236,6 +317,7 @@
     function responder(c, r) {
       const s = state.cards[c.id] || { box: 0, due: hoje() };
       fila.shift();
+      hist.push({ c, r });
       if (r === 0) {
         s.box = 0; s.due = hoje();
         errouNaSessao.add(c.id);
@@ -250,33 +332,156 @@
       marcarDiaEstudado();
       mostrar();
     }
+
+    // Atalhos no computador: ← →, espaço vira o card, 1/2/3 responde
+    document.onkeydown = (e) => {
+      if (!document.getElementById("area") || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.key === "ArrowLeft") voltar();
+      else if (e.key === "ArrowRight") avancar();
+      else if (e.key === " ") { e.preventDefault(); document.getElementById("flash")?.click(); }
+      else if (["1", "2", "3"].includes(e.key)) document.querySelector(`[data-r="${+e.key - 1}"]`)?.click();
+    };
     mostrar();
   }
 
   // ───────── Provas ─────────
   function viewProvas() {
-    const cards = allCards();
+    const qs = questoes();
     $app.innerHTML = `
-      <h1>Provas do TJMS</h1>
-      <p class="muted">Concursos recentes de servidores (banca FGV). Os cards são organizados pelos temas do edital de cada prova.</p>
+      <h1>Provas</h1>
+      <p class="muted">Questões reais das provas anteriores, com gabarito definitivo da banca e comentário.</p>
       ${provas().map((p) => {
-        const cs = cards.filter((c) => (c.provas || []).includes(p.id));
-        const porMat = p.materias.map((m) => {
-          const n = cs.filter((c) => c.materia === m).length;
-          return `<a class="chip ${n ? "accent" : ""}" href="#/estudar?prova=${encodeURIComponent(p.id)}&materia=${encodeURIComponent(m)}&modo=todos">${esc(m)} (${n})</a>`;
+        const daProva = qs.filter((x) => x.prova === p.id);
+        const st = statsQuestoes(daProva);
+        const porMat = unique(daProva.map((x) => x.materia)).map((m) => {
+          const sm = statsQuestoes(daProva.filter((x) => x.materia === m));
+          return `<a class="chip ${sm.resp ? "accent" : ""}" href="#/questoes?prova=${encodeURIComponent(p.id)}&materia=${encodeURIComponent(m)}">${esc(m)} · ${sm.resp}/${sm.total}</a>`;
         }).join("");
+        const pct = st.total ? Math.round((st.resp / st.total) * 100) : 0;
         return `<div class="card">
           <h2>${esc(p.titulo)}</h2>
-          <p class="small muted">${esc(p.cargo)} · ${esc(p.data)}</p>
+          <p class="small muted">${esc(p.cargo)} · ${esc(p.banca)} · prova em ${esc(p.data)}</p>
           <p class="small">${esc(p.formato)}</p>
+          <div class="progress"><span style="width:${pct}%"></span></div>
+          <p class="small muted">${st.resp} de ${st.total} respondidas${st.resp ? ` · ${st.acertos} acertos (${st.pct}%)` : ""}${daProva.length > st.total ? ` · ${daProva.length - st.total} anulada(s)` : ""}</p>
           <div style="margin-bottom:.75rem">${porMat}</div>
           <div class="row">
-            <a class="btn primary sm" href="#/estudar?prova=${encodeURIComponent(p.id)}&modo=todos">Estudar ${cs.length} cards desta prova</a>
-            ${p.link ? `<a class="btn sm" href="${esc(p.link)}" target="_blank" rel="noopener">Abrir prova</a>` : ""}
+            <a class="btn primary sm" href="#/questoes?prova=${encodeURIComponent(p.id)}&filtro=pendentes">${st.resp ? "Continuar" : "Resolver prova"}</a>
+            ${st.resp - st.acertos ? `<a class="btn sm" href="#/questoes?prova=${encodeURIComponent(p.id)}&filtro=erradas">Refazer erradas (${st.resp - st.acertos})</a>` : ""}
+            <a class="btn sm" href="#/questoes?prova=${encodeURIComponent(p.id)}">Ver todas</a>
+            ${p.pdf ? `<a class="btn sm" href="${esc(p.pdf)}" target="_blank" rel="noopener">Caderno (PDF)</a>` : ""}
+            ${p.gabarito ? `<a class="btn sm" href="${esc(p.gabarito)}" target="_blank" rel="noopener">Gabarito (PDF)</a>` : ""}
           </div>
         </div>`;
       }).join("")}
-      <div class="card notice small">Para incluir uma prova nova, edite <code>data/provas.js</code>. Para ligar um card a ela, coloque o id da prova no campo <code>provas</code> do card.</div>`;
+      <div class="card small muted">Questões do caderno Tipo 1. Os 4 tipos de caderno só mudam a ordem; o gabarito foi conferido em todos.</div>`;
+  }
+
+  // ───────── Questões: resolver ─────────
+  function viewQuestoes(_, q) {
+    const prova = q.get("prova");
+    const materia = q.get("materia");
+    const filtro = q.get("filtro") || "todas";
+    let base = questoes();
+    if (prova) base = base.filter((x) => x.prova === prova);
+    const mats = unique(base.map((x) => x.materia));
+    if (materia) base = base.filter((x) => x.materia === materia);
+    let lista = base;
+    if (filtro === "pendentes") lista = base.filter((x) => !state.questoes[x.id] && !x.anulada);
+    if (filtro === "erradas") lista = base.filter((x) => state.questoes[x.id] && !state.questoes[x.id].ok);
+
+    const p = provas().find((x) => x.id === prova);
+    const titulo = [p ? p.titulo : "Todas as provas", materia].filter(Boolean).join(" · ");
+    const link = (extra) => {
+      const u = new URLSearchParams(q); Object.entries(extra).forEach(([k, v]) => v == null ? u.delete(k) : u.set(k, v));
+      return "#/questoes?" + u.toString();
+    };
+    const btnF = (id, nome) => `<a class="btn sm ${filtro === id ? "primary" : ""}" href="${link({ filtro: id })}">${nome}</a>`;
+
+    $app.innerHTML = `
+      <a href="#/provas" class="small">← Provas</a>
+      <h1 style="margin-top:.5rem">${esc(titulo)}</h1>
+      <div class="row" style="margin-bottom:1rem">
+        <select id="matSel"><option value="">Todas as matérias</option>
+          ${mats.map((m) => `<option ${m === materia ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+        ${btnF("todas", "Todas")}${btnF("pendentes", "Não respondidas")}${btnF("erradas", "Erradas")}
+      </div>
+      <div class="progress"><span id="bar" style="width:0%"></span></div>
+      <p class="small muted" id="contador"></p>
+      <div id="area"></div>`;
+    document.getElementById("matSel").onchange = (e) => { location.hash = link({ materia: e.target.value || null }); };
+
+    const area = document.getElementById("area");
+    let i = 0;
+    const riscadas = {}; // alternativas riscadas nesta sessão: { idQuestao: Set }
+
+    function mostrar() {
+      const st = statsQuestoes(lista);
+      document.getElementById("bar").style.width = lista.length ? `${Math.round(((i + 1) / lista.length) * 100)}%` : "100%";
+      document.getElementById("contador").textContent = lista.length
+        ? `Questão ${i + 1} de ${lista.length} · ${st.resp} respondidas · ${st.acertos} acertos` : "";
+      const x = lista[i];
+      if (!x) {
+        area.innerHTML = `<div class="card empty"><h2>${filtro === "erradas" ? "Nenhuma questão errada aqui 🎉" : filtro === "pendentes" ? "Você já respondeu todas deste filtro ✓" : "Nenhuma questão"}</h2>
+          <a class="btn primary" href="${link({ filtro: "todas" })}">Ver todas</a></div>`;
+        return;
+      }
+      const r = state.questoes[x.id];
+      const riscos = riscadas[x.id] || (riscadas[x.id] = new Set());
+      const pv = provas().find((y) => y.id === x.prova);
+      const alts = Object.entries(x.alternativas).map(([L, t]) => {
+        let cls = "alt";
+        if (r) { if (L === x.gabarito) cls += " certa"; else if (L === r.resp) cls += " errada"; }
+        if (riscos.has(L)) cls += " riscada";
+        return `<div class="alt-row">
+          <button class="${cls}" data-alt="${L}" ${r ? "disabled" : ""}><span class="letra">${L}</span><span>${t}</span></button>
+          ${r ? "" : `<button class="riscar" data-riscar="${L}" title="Riscar alternativa">✂</button>`}
+        </div>`;
+      }).join("");
+      const fb = r ? `
+        <div class="card feedback ${x.anulada ? "" : r.ok ? "ok" : "bad"}">
+          <strong>${x.anulada ? "Questão anulada pela banca" : r.ok ? "✓ Você acertou!" : `✗ Resposta correta: ${x.gabarito}`}</strong>
+          <p style="margin:.5rem 0 0">${esc(x.comentario)}</p>
+        </div>` : x.anulada ? `<div class="card notice small">Esta questão foi <strong>anulada</strong> pela banca. Resolva para treinar; ela não conta na estatística.</div>` : "";
+
+      area.innerHTML = `
+        <div class="card">
+          <div><span class="chip accent">${esc(pv ? pv.sigla : x.prova)} · Q${x.n}</span><span class="chip">${esc(x.materia)}</span><span class="chip">${esc(x.tema)}</span></div>
+          ${x.texto && window.TEXTOS[x.texto] ? `<details class="texto-apoio"><summary>📄 Ler o texto da questão</summary><div class="enun">${window.TEXTOS[x.texto]}</div></details>` : ""}
+          <div class="enun">${x.enunciado}</div>
+          <div class="alts">${alts}</div>
+        </div>
+        ${fb}
+        <div class="row">
+          <button class="btn sm" id="voltar" ${i > 0 ? "" : "disabled"}>← Anterior</button>
+          ${r ? `<button class="btn sm" id="refazer">Responder de novo</button>` : ""}
+          <a class="btn sm" href="${esc(x.pdf)}#page=${x.pagina}" target="_blank" rel="noopener">Ver no caderno (p. ${x.pagina})</a>
+          <span class="spacer"></span>
+          <button class="btn sm ${r ? "primary" : ""}" id="avancar" ${i + 1 < lista.length ? "" : "disabled"}>${r ? "Próxima" : "Pular"} →</button>
+        </div>`;
+
+      area.querySelectorAll("[data-alt]").forEach((b) => b.onclick = () => responder(x, b.dataset.alt));
+      area.querySelectorAll("[data-riscar]").forEach((b) => b.onclick = () => {
+        const L = b.dataset.riscar; riscos.has(L) ? riscos.delete(L) : riscos.add(L); mostrar();
+      });
+      document.getElementById("voltar").onclick = () => { if (i > 0) { i--; mostrar(); } };
+      document.getElementById("avancar").onclick = () => { if (i + 1 < lista.length) { i++; mostrar(); } };
+      const rf = document.getElementById("refazer");
+      if (rf) rf.onclick = () => { delete state.questoes[x.id]; save(); mostrar(); };
+    }
+    function responder(x, L) {
+      state.questoes[x.id] = { resp: L, ok: !x.anulada && L === x.gabarito, data: hoje() };
+      marcarDiaEstudado();
+      mostrar();
+    }
+    // Atalhos: ← → navegam, A–E respondem
+    document.onkeydown = (e) => {
+      if (!document.getElementById("area") || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.key === "ArrowLeft") document.getElementById("voltar")?.click();
+      else if (e.key === "ArrowRight") document.getElementById("avancar")?.click();
+      else if (/^[a-eA-E]$/.test(e.key)) document.querySelector(`[data-alt="${e.key.toUpperCase()}"]:not([disabled])`)?.click();
+    };
+    mostrar();
   }
 
   // ───────── Leis: lista ─────────

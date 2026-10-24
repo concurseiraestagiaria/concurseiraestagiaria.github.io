@@ -1,9 +1,9 @@
-# Rumo ao TJMS
+# Rumo à Aprovação
 
-Site de estudos estático (HTML/CSS/JS puro, sem build) para o concurso do TJMS:
+Site de estudos estático (HTML/CSS/JS puro, sem build) para o concurso de Analista Judiciário – Área Fim do TJMS:
 
-- **Flashcards** por matéria e tema, com revisão espaçada (Errei / Difícil / Acertei → 1, 3, 7, 15, 30 dias).
-- **Provas**: concursos TJMS (FGV, 2024 e 2026) com os cards ligados aos temas de cada edital.
+- **Flashcards** por matéria e tema, juntando as questões das 3 provas (2022, 2024, 2025) + cards de resumo, com revisão espaçada (Errei / Difícil / Acertei → 1, 3, 7, 15, 30 dias).
+- **Provas**: as 180 questões reais de Analista Judiciário – Área Fim do TJMS (FGV 2022, 2024 e 2025), com gabarito definitivo, comentário, estatística de acerto e filtro por matéria / não respondidas / erradas.
 - **Leis (lei seca)**: leitura diária em trechos curtos, com progresso, “mais cobrados”, estrelas e busca.
 - **Importar lei**: cole o texto do Planalto e o site separa artigo por artigo.
 - **Meus cards** + backup (exportar/importar JSON).
@@ -16,7 +16,9 @@ O progresso fica no `localStorage` do navegador. Use o backup para trocar de apa
 index.html            página única (rotas por #)
 css/style.css         visual (claro/escuro automático)
 js/app.js             lógica
-data/provas.js        lista de provas
+data/provas.js        lista de provas (TJMS 2022, 2024, 2025)
+data/questoes.js      180 questões das provas (gerado dos PDFs)
+provas/               PDFs originais (cadernos tipos 1–4 e gabaritos)
 data/flashcards.js    cards
 data/leis/cf88.js     CF/88 (seleção) — uma lei por arquivo
 ```
@@ -35,7 +37,7 @@ abra a lei importada → “Baixar como arquivo .js” → salve em `data/leis/`
 
 Marque `quente: true` nos dispositivos mais cobrados.
 
-**Prova nova:** acrescente um objeto em `data/provas.js` e use o `id` dela no campo `provas` dos cards.
+**Prova nova:** coloque caderno(s) e gabarito em `provas/NOME/` e acrescente a prova em `data/provas.js`. As questões de `data/questoes.js` foram extraídas do caderno Tipo 1 e o gabarito conferido contra os 4 tipos — para uma prova nova, repita esse processo (peça ao Claude).
 
 ## Rodar localmente
 

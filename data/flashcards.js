@@ -1,6 +1,7 @@
 // Flashcards por matéria/tema. Para criar um card novo, copie um bloco e troque o "id" (único).
 // provas: ids de data/provas.js cujo edital cobra esse tema.
-const P = ["tjms-2024", "tjms-2026"];
+// provas: temas cobrados nas provas de Analista Judiciário do TJMS.
+const P = ["tjms-2025", "tjms-2024", "tjms-2022"];
 
 window.FLASHCARDS = [
   // ───────── LÍNGUA PORTUGUESA ─────────

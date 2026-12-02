@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Balança da justiça (desenho próprio), 108x108 com área segura central -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M52.5,30h3v42h-3z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M34,38h40v3H34z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M42,76h24v4H42z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M54,27m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:pathData="M36,41L29,58M36,41L43,58M72,41L65,58M72,41L79,58" />
+    <path android:fillColor="#FFFFFF" android:pathData="M27,58h18a9,6 0,0 1,-18 0z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M63,58h18a9,6 0,0 1,-18 0z" />
+</vector>

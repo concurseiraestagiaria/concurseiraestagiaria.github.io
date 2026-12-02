@@ -28,6 +28,18 @@
     }
   }
 
+  // ───────── Link do app Android (GitHub Releases) ─────────
+  // Se o site não estiver em usuario.github.io/repositorio, coloque aqui o link completo do .apk.
+  const APK_URL_FIXO = "";
+  function apkUrl() {
+    if (APK_URL_FIXO) return APK_URL_FIXO;
+    if (location.protocol === "file:") return "android/RumoAprovacao.apk"; // aberto do computador: apk gerado localmente
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+    if (!m) return "";
+    const repo = location.pathname.split("/").filter(Boolean)[0] || `${m[1]}.github.io`;
+    return `https://github.com/${m[1]}/${repo}/releases/latest/download/RumoAprovacao.apk`;
+  }
+
   // ───────── Utilidades ─────────
   const $app = document.getElementById("app");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -190,7 +202,20 @@ ${esc(x.comentario)}</div>`;
           ${leis[0] ? `<a class="btn" href="#/lei/${esc(leis[0].id)}">Ler lei seca de hoje</a>` : ""}
           <a class="btn" href="#/flashcards">Escolher matéria</a>
         </div>
-      </div>`;
+      </div>
+      ${apkUrl() && !nativo ? `<div class="card" style="margin-top:1rem">
+        <h2>📱 App para Android</h2>
+        <p class="small muted">Funciona sem internet e guarda o progresso no celular, com backup automático diário em Downloads/RumoAprovacao.</p>
+        <a class="btn primary" href="${esc(apkUrl())}">Baixar o app (.apk)</a>
+        <details class="small" style="margin-top:.75rem"><summary>Como instalar e atualizar</summary>
+          <ol>
+            <li>Toque em <strong>Baixar o app</strong> e abra o arquivo baixado.</li>
+            <li>Na primeira vez, o Android pede para <strong>permitir instalar apps</strong> desta origem: permita e volte.</li>
+            <li>Para levar o progresso deste navegador: aqui em <a href="#/meus">Meus cards → Exportar backup</a>; no app, <strong>Meus cards → Importar backup</strong>.</li>
+            <li><strong>Atualizar:</strong> baixe de novo e instale por cima. O progresso continua (e o app guarda uma cópia antes).</li>
+          </ol>
+        </details>
+      </div>` : ""}`;
     const rb = document.getElementById("restaurar");
     if (rb) rb.onclick = () => nativo.escolherBackup();
     const dz = document.getElementById("doZero");

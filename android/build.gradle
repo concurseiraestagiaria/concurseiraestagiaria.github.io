@@ -1,1 +1,49 @@
-plugins { id "com.android.application" version "8.7.3" apply false }
+plugins { id "com.android.application" }
+
+// O app empacota o site da pasta de cima (index.html, css, js, data, provas).
+def siteDir = rootProject.file("..")
+def geradoDir = layout.buildDirectory.dir("generated/site")
+tasks.register("copiarSite", Sync) {
+    from(siteDir) { include "index.html", "css/**", "js/**", "data/**", "provas/**" }
+    into geradoDir.map { it.dir("www") }
+}
+preBuild.dependsOn("copiarSite")
+
+def assinatura = new Properties()
+def arqAssinatura = rootProject.file("keystore.properties")
+if (arqAssinatura.exists()) arqAssinatura.withInputStream { assinatura.load(it) }
+
+android {
+    namespace "br.rumoaprovacao.app"
+    compileSdk 35
+    defaultConfig {
+        applicationId "br.rumoaprovacao.app"
+        minSdk 29
+        targetSdk 34
+        versionCode Integer.parseInt(new Date().format("yyMMddHH"))
+        versionName "1.0 (" + new Date().format("yyyy-MM-dd") + ")"
+    }
+    sourceSets { main { assets.srcDirs += geradoDir } }
+    signingConfigs {
+        release {
+            if (arqAssinatura.exists()) {
+                storeFile rootProject.file(assinatura["storeFile"])
+                storePassword assinatura["storePassword"]
+                keyAlias assinatura["keyAlias"]
+                keyPassword assinatura["keyPassword"]
+            }
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.webkit:webkit:1.12.1"
+    implementation "androidx.core:core:1.13.1"
+}

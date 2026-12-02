@@ -168,3 +168,37 @@ mark { background: var(--accent-soft); color: inherit; padding: 0 .1em; border-r
 .flash.questao .enun { font-weight: 500; }
 .alts-lista { display: grid; gap: .35rem; }
 .alts-lista strong { color: var(--accent); }
+
+/* Revisão diária (checklist) */
+.pct { font-size: 1.4rem; font-weight: 700; color: var(--ok); }
+.progress.ok > span { background: var(--ok); }
+.bloco { padding: .6rem 0 .4rem; border-bottom: 1px solid var(--border); }
+.bloco:last-of-type { border-bottom: 0; }
+.bloco.agora { border-left: 4px solid var(--accent); padding-left: .7rem; margin-left: -.85rem; }
+.checklist { list-style: none; padding: 0; margin: .3rem 0 0; }
+.check { display: flex; gap: .65rem; align-items: flex-start; padding: .45rem 0; cursor: pointer; user-select: none; }
+.check .caixa {
+  flex: none; width: 1.35rem; height: 1.35rem; margin-top: .1rem; border-radius: 50%;
+  border: 2px solid var(--muted); display: grid; place-items: center; font-size: .8rem; font-weight: 700;
+}
+.check.ok .caixa { background: var(--text); border-color: var(--text); color: var(--surface); }
+.check.ok > span:last-child { text-decoration: line-through; color: var(--muted); }
+.oculto { display: inline-block; padding: 0 .5rem; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: .85rem; }
+.relogio { font-variant-numeric: tabular-nums; font-weight: 600; }
+.relogio.esgotado { color: var(--bad); }
+.relembrar { padding: .5rem 0; border-bottom: 1px solid var(--border); }
+.relembrar summary { cursor: pointer; }
+.relembrar.ok summary { color: var(--muted); }
+.chip.warn { background: color-mix(in srgb, var(--warn) 18%, var(--surface)); color: var(--warn); }
+
+/* Discursiva */
+.semanas { display: flex; flex-wrap: wrap; gap: .35rem; }
+.sem { padding: .25rem .55rem; border-radius: 8px; background: var(--surface-2); color: var(--muted); font-size: .8rem; }
+.sem.ok { background: color-mix(in srgb, var(--ok) 18%, var(--surface)); color: var(--ok); font-weight: 600; }
+.sem.perdida { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); color: var(--bad); }
+.sem.atual { outline: 2px solid var(--accent); }
+.folha {
+  min-height: 420px; font-family: Georgia, "Times New Roman", serif; font-size: 1.02rem; line-height: 1.9;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(1.9em - 1px), var(--border) calc(1.9em - 1px), var(--border) 1.9em);
+  background-attachment: local; padding-top: .3rem;
+}

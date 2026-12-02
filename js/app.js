@@ -13,12 +13,19 @@
     return defaultState();
   }
   function defaultState() {
-    return { cards: {}, questoes: {}, leis: {}, dias: {}, customCards: [], customLeis: [], porDiaPadrao: 4 };
+    return { cards: {}, questoes: {}, leis: {}, dias: {}, customCards: [], customLeis: [], porDiaPadrao: 4,
+      registros: [], minutosRevisao: 40, discursivas: [], temasDisc: [] };
   }
   let state = load();
+  const nativo = window.AndroidApp; // presente quando roda dentro do app Android
+  let timerBackup = null;
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) { alert("Não consegui salvar o progresso neste navegador."); }
+    if (nativo && !state.restaurarPendente) { // cópia automática (não grava backup vazio de instalação nova) em Download/RumoAprovacao (um arquivo por dia)
+      clearTimeout(timerBackup);
+      timerBackup = setTimeout(() => { try { nativo.backupAuto(JSON.stringify(state)); } catch (e) { /* segue */ } }, 2000);
+    }
   }
 
   // ───────── Utilidades ─────────
@@ -43,6 +50,7 @@
     return String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   }
   function download(nome, conteudo, tipo) {
+    if (nativo) { nativo.salvarArquivo(nome, conteudo, tipo); return; }
     const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
     const a = Object.assign(document.createElement("a"), { href: url, download: nome });
     document.body.appendChild(a); a.click(); a.remove();
@@ -116,7 +124,12 @@ ${esc(x.comentario)}</div>`;
       const ativo = a.dataset.nav === rota || (rota === "lei" && a.dataset.nav === "leis") || (rota === "estudar" && a.dataset.nav === "flashcards") || (rota === "importar" && a.dataset.nav === "leis") || (rota === "questoes" && a.dataset.nav === "provas");
       a.classList.toggle("active", ativo);
     });
-    const views = { inicio: viewInicio, flashcards: viewFlashcards, estudar: viewEstudar, provas: viewProvas, questoes: viewQuestoes, leis: viewLeis, lei: viewLei, importar: viewImportar, meus: viewMeus };
+    document.querySelectorAll("[data-nav]").forEach((a) => {
+      if ((rota === "diario" && a.dataset.nav === "revisao") || (rota === "treino" && a.dataset.nav === "discursiva")) a.classList.add("active");
+    });
+    clearInterval(window.__timer); document.onkeydown = null;
+    const views = { inicio: viewInicio, flashcards: viewFlashcards, estudar: viewEstudar, provas: viewProvas, questoes: viewQuestoes, leis: viewLeis, lei: viewLei, importar: viewImportar, meus: viewMeus,
+      revisao: viewRevisao, diario: viewDiario, discursiva: viewDiscursiva, treino: viewTreino };
     (views[rota] || viewInicio)(parts, q);
     window.scrollTo(0, 0);
   }
@@ -141,10 +154,27 @@ ${esc(x.comentario)}</div>`;
       </a>`;
     }).join("");
 
+    const rv = revisaoDeHoje();
+    const nItensRev = rv.principais.reduce((n, r) => n + itensDe(r).length, 0);
+    const nFeitosRev = rv.principais.reduce((n, r) => n + itensDe(r).filter((it) => r.checks?.[it.k]).length, 0);
+    const sem = semanaDisc();
+    const diasProva = Math.ceil((new Date(DATA_PROVA + "T12:00") - new Date(hoje() + "T12:00")) / 864e5);
+
     $app.innerHTML = `
+      ${state.restaurarPendente && nativo ? `<div class="card notice">
+        <h2>Instalação nova</h2>
+        <p class="small">Se você já usava o app, restaure seu progresso: toque no botão, abra a pasta <strong>Download/RumoAprovacao</strong> e escolha o arquivo mais recente (<em>backup-auto-…</em> ou <em>backup-atualizacao-…</em>).</p>
+        <div class="row"><button class="btn primary" id="restaurar">Restaurar meu progresso</button><button class="btn sm" id="doZero">Começar do zero</button></div>
+      </div>` : ""}
       <h1>Bons estudos! 📚</h1>
-      <p class="muted">Um pouco por dia: lei seca, questões de prova e flashcards. Constância vence volume.</p>
+      <p class="muted">Rotina: estudar → anotar no Diário → revisar no dia seguinte (40 min) → 1 discursiva por semana.${diasProva > 0 ? ` <strong>Faltam ${diasProva} dias para a prova do TRF3.</strong>` : ""}</p>
       <div class="grid">
+        <a class="tile" href="#/revisao"><div class="muted small">Revisão de hoje · ${state.minutosRevisao} min</div>
+          <div class="big">${rv.principais.length ? (nFeitosRev === nItensRev ? "✓ Feita" : `${nFeitosRev}/${nItensRev}`) : "—"}</div>
+          <div class="small muted">${rv.principais.length ? rv.principais.map((r) => esc(r.materia)).join(" · ") : "Anote no Diário o que estudar hoje"}${rv.relembrar.length ? ` · +${rv.relembrar.length} relembrar` : ""}</div></a>
+        <a class="tile" href="#/discursiva"><div class="muted small">Discursiva da semana</div>
+          <div class="big">${sem.feita ? "✓ Feita" : "Pendente"}</div>
+          <div class="small muted">${sem.feitas}/${sem.total} semanas até 31/01/2027</div></a>
         <div class="tile"><div class="muted small">Sequência</div><div class="big">🔥 ${streak()} dia(s)</div><div class="small muted">dias seguidos estudando</div></div>
         <a class="tile" href="#/estudar?modo=revisao"><div class="muted small">Cards para hoje</div><div class="big">${vencidos + novos}</div><div class="small muted">${vencidos} revisão(ões) · ${novos} novo(s) · ${dominados} dominados</div></a>
         <a class="tile" href="#/provas"><div class="muted small">Questões de prova</div><div class="big">${sq.resp}/${sq.total}</div><div class="small muted">${sq.resp ? `${sq.pct}% de acerto` : "TJMS 2022, 2024 e 2025"}</div></a>
@@ -153,12 +183,18 @@ ${esc(x.comentario)}</div>`;
       <div class="card" style="margin-top:1rem">
         <h2>Começar agora</h2>
         <div class="row">
-          <a class="btn primary" href="#/questoes?filtro=pendentes">Resolver questões</a>
+          <a class="btn primary" href="#/revisao">Revisar o que estudei</a>
+          <a class="btn" href="#/diario">Anotar o estudo de hoje</a>
+          <a class="btn" href="#/questoes?filtro=pendentes">Resolver questões</a>
           <a class="btn" href="#/estudar?modo=revisao">Revisar cards do dia</a>
           ${leis[0] ? `<a class="btn" href="#/lei/${esc(leis[0].id)}">Ler lei seca de hoje</a>` : ""}
           <a class="btn" href="#/flashcards">Escolher matéria</a>
         </div>
       </div>`;
+    const rb = document.getElementById("restaurar");
+    if (rb) rb.onclick = () => nativo.escolherBackup();
+    const dz = document.getElementById("doZero");
+    if (dz) dz.onclick = () => { if (confirm("Começar sem restaurar o progresso?")) { delete state.restaurarPendente; save(); render(); } };
   }
 
   // ───────── Flashcards: escolher ─────────
@@ -197,6 +233,8 @@ ${esc(x.comentario)}</div>`;
     const modo = q.get("modo") || "revisao";
 
     let base = allCards();
+    const reg = q.get("reg");
+    if (reg) base = base.filter((c) => c.reg === reg);
     if (materia) base = base.filter((c) => c.materia === materia);
     if (prova) base = base.filter((c) => (c.provas || []).includes(prova));
     const temas = unique(base.map((c) => c.tema)).sort((a, b) => a.localeCompare(b));
@@ -207,7 +245,8 @@ ${esc(x.comentario)}</div>`;
     const total = fila.length;
     let feitos = 0, acertos = 0;
 
-    const titulo = [materia, tema, prova && (provas().find((p) => p.id === prova)?.titulo || prova)].filter(Boolean).join(" · ") || "Todas as matérias";
+    const regObj = reg && state.registros.find((r) => r.id === reg);
+    const titulo = [regObj && `Diário: ${regObj.materia} — ${regObj.titulo}`, materia, tema, prova && (provas().find((p) => p.id === prova)?.titulo || prova)].filter(Boolean).join(" · ") || "Todas as matérias";
     const linkFiltro = (extra) => {
       const p = new URLSearchParams(q); Object.entries(extra).forEach(([k, v]) => v == null ? p.delete(k) : p.set(k, v));
       return "#/estudar?" + p.toString();
@@ -531,6 +570,7 @@ ${esc(x.comentario)}</div>`;
       <div class="dispositivo ${ls.lidos[d.id] ? "lido" : ""}" id="d-${esc(d.id)}">
         <div class="row">
           <span class="rot">${esc(d.rotulo)}</span>
+          ${d.epigrafe ? `<span class="small muted">${esc(d.epigrafe)}</span>` : ""}
           ${d.quente ? `<span class="chip accent">🔥 muito cobrado</span>` : ""}
           ${d.caiu ? `<span class="chip">📝 caiu: ${esc(d.caiu)}</span>` : ""}
           <span class="spacer"></span>
@@ -569,7 +609,7 @@ ${esc(x.comentario)}</div>`;
       if (titulo) lista = lista.filter((d) => tituloDe(d) === titulo);
       if (busca) {
         const b = busca.toLowerCase();
-        lista = lista.filter((d) => (d.rotulo + " " + d.texto).toLowerCase().includes(b));
+        lista = lista.filter((d) => (d.rotulo + " " + (d.epigrafe || "") + " " + d.texto).toLowerCase().includes(b));
       }
       if (aba === "quentes") lista = lista.filter((d) => d.quente);
       corpo = `<form id="buscaForm" class="row" style="margin-bottom:1rem">
@@ -655,7 +695,7 @@ ${esc(x.comentario)}</div>`;
   // Separa um texto colado (ex.: do planalto.gov.br) em artigos.
   function parseLei(texto, limparNotas) {
     const linhas = texto.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
-    const reArt = /^(?:Art|ART)\.?\s*(\d+(?:\.\d{3})*)\s*(?:[º°ª]|o(?![a-zà-ú]))?(-[A-Z])?\s*[.\-–]?\s*/;
+    const reArt = /^(?:Art|ART)\.?\s*(\d+(?:\.\d{3})*)\s*(?:[º°ª]|o(?![a-zà-ú]))?((?:-[A-Z])*)\s*[.\-–]?\s*/;
     const reSecao = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\b/i;
     const disp = [];
     let secao = "", atual = null, pegarNomeSecao = false;
@@ -730,9 +770,557 @@ ${esc(x.comentario)}</div>`;
     };
   }
 
+  // ───────── Rotina: Diário de estudo + Revisão diária + Discursiva semanal ─────────
+  const DATA_PROVA = "2027-01-31";
+  const ETAPAS = [1, 7, 30]; // revisão completa no dia seguinte; olhada rápida com 7 e 30 dias
+  const relogio = {};        // início dos cronômetros desta sessão: { chave: ms }
+  const diasEntre = (a, b) => Math.round((new Date(b + "T12:00") - new Date(a + "T12:00")) / 864e5);
+  const dataBR = (d) => d.split("-").reverse().join("/");
+  const dataCurta = (d) => d.split("-").reverse().slice(0, 2).join("/");
+  function segundaDe(d) {
+    const x = new Date(d + "T12:00");
+    x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+    return isoDate(x);
+  }
+  function somaDias(d, n) { const x = new Date(d + "T12:00"); x.setDate(x.getDate() + n); return isoDate(x); }
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+  // Lê o resumo colado (do caderno, do ChatGPT etc.) e separa em seções e itens.
+  function parseResumo(texto, tituloPadrao) {
+    const secoes = [];
+    let atual = null;
+    const reMarcador = /^(?:[-*•✓✔☐☑□▪◦·➤>]|\[[ xX]?\])\s*/;
+    for (let l of texto.replace(/\r/g, "").split("\n")) {
+      l = l.trim();
+      if (!l) continue;
+      const temMarcador = reMarcador.test(l);
+      l = l.replace(reMarcador, "").replace(/^\d+\s*[–-]\s*\d+\s*min\s*[—–-]\s*/i, "").trim();
+      if (!l) continue;
+      const titulo = !temMarcador && (/^#+\s/.test(l) || /^\*\*.+\*\*$/.test(l) || /^\d+[.)]\s+\S/.test(l) || (/:$/.test(l) && l.length < 90));
+      if (titulo) {
+        atual = { t: l.replace(/^#+\s*|\*\*/g, "").replace(/:$/, "").trim(), itens: [] };
+        secoes.push(atual);
+      } else {
+        if (!atual) { atual = { t: tituloPadrao, itens: [] }; secoes.push(atual); }
+        atual.itens.push(l.replace(/\*\*/g, ""));
+      }
+    }
+    return secoes.filter((s) => s.itens.length);
+  }
+  const itensDe = (r) => r.secoes.flatMap((s, si) => s.itens.map((t, ii) => ({ k: `${si}-${ii}`, t, si })));
+  // "Pagamento voluntário: 15 dias" → pergunta / resposta (para modo teste e flashcards)
+  function dividir(t) {
+    const m = t.match(/^(.{3,120}?)\s*(?::|=|→| — | – )\s+(.{2,})$/);
+    return m ? { p: m[1], r: m[2] } : null;
+  }
+  function gerarCardsDoRegistro(r) {
+    state.customCards = state.customCards.filter((c) => c.reg !== r.id);
+    if (!r.cards) return;
+    itensDe(r).forEach((it) => {
+      const d = dividir(it.t);
+      if (d) state.customCards.push({ id: `reg-${r.id}-${it.k}`, reg: r.id, materia: r.materia, tema: r.secoes[it.si].t, provas: [], q: d.p, a: d.r });
+    });
+  }
+  const nCardsReg = (r) => state.customCards.filter((c) => c.reg === r.id).length;
+
+  function revisaoDeHoje(regId) {
+    const h = hoje();
+    const regs = state.registros;
+    const etapa = (r, n) => (r.etapas || {})[n];
+    let principais;
+    const candidatos = regs.filter((r) => r.data < h && (!etapa(r, 1) || etapa(r, 1) === h));
+    if (regId) principais = regs.filter((r) => r.id === regId);
+    else {
+      const ultimoDia = candidatos.map((r) => r.data).sort().pop();
+      principais = candidatos.filter((r) => r.data === ultimoDia);
+    }
+    const atrasadas = candidatos.filter((r) => !principais.includes(r) && !etapa(r, 1)).sort((a, b) => b.data.localeCompare(a.data));
+    const relembrar = [];
+    regs.forEach((r) => {
+      const idade = diasEntre(r.data, h);
+      if (!etapa(r, 1) || etapa(r, 1) === h) return;
+      for (const n of [7, 30]) {
+        if (idade >= n && (!etapa(r, n) || etapa(r, n) === h)) { relembrar.push({ r, n }); break; }
+        if (!etapa(r, n)) break;
+      }
+    });
+    return { principais, atrasadas, relembrar: relembrar.sort((a, b) => a.r.data.localeCompare(b.r.data)) };
+  }
+
+  // Cronômetro regressivo que sobrevive à troca de tela (enquanto a aba estiver aberta)
+  function cronometro(chave, minutos, el, aoTick) {
+    const tick = () => {
+      const ini = relogio[chave];
+      if (!ini) return;
+      const passou = Math.floor((Date.now() - ini) / 1000);
+      const resta = minutos * 60 - passou;
+      el.textContent = resta >= 0 ? `⏱ ${mmss(resta)} restantes` : `⏱ tempo esgotado (+${mmss(-resta)})`;
+      el.classList.toggle("esgotado", resta < 0);
+      if (aoTick) aoTick(passou / 60);
+    };
+    clearInterval(window.__timer);
+    if (relogio[chave]) { tick(); window.__timer = setInterval(tick, 1000); }
+    return () => { relogio[chave] = Date.now(); tick(); clearInterval(window.__timer); window.__timer = setInterval(tick, 1000); };
+  }
+
+  // ───────── Revisão diária ─────────
+  function viewRevisao(_, q) {
+    const regId = q.get("reg");
+    const teste = q.get("teste") === "1";
+    const { principais, atrasadas, relembrar } = revisaoDeHoje(regId);
+    const total = state.minutosRevisao;
+    const tRelembrar = relembrar.length ? Math.min(10, relembrar.length * 3) : 0;
+    const tPrincipal = total - tRelembrar;
+
+    // divide o tempo entre as seções, proporcional ao número de itens
+    const blocos = principais.flatMap((r) => r.secoes.map((s, si) => ({ r, s, si })));
+    const nItens = blocos.reduce((n, b) => n + b.s.itens.length, 0);
+    let t0 = 0;
+    blocos.forEach((b, i) => {
+      b.ini = t0;
+      b.fim = i === blocos.length - 1 ? tPrincipal : Math.max(t0 + 1, Math.round(t0 + (tPrincipal * b.s.itens.length) / nItens));
+      t0 = b.fim;
+    });
+    const feitos = principais.reduce((n, r) => n + itensDe(r).filter((it) => r.checks?.[it.k]).length, 0);
+    const pct = nItens ? Math.round((feitos / nItens) * 100) : 0;
+    const link = (extra) => {
+      const u = new URLSearchParams(q); Object.entries(extra).forEach(([k, v]) => v == null ? u.delete(k) : u.set(k, v));
+      return "#/revisao?" + u.toString();
+    };
+
+    const itemHtml = (r, s, si, t, ii) => {
+      const k = `${si}-${ii}`, ok = r.checks?.[k], d = teste && !ok && dividir(t);
+      return `<li class="check ${ok ? "ok" : ""}" data-reg="${esc(r.id)}" data-k="${k}">
+        <span class="caixa">${ok ? "✓" : ""}</span>
+        <span>${d ? `${esc(d.p)}: <span class="oculto" title="toque para ver">mostrar</span><span class="resp" hidden>${esc(d.r)}</span>` : esc(t)}</span>
+      </li>`;
+    };
+    const blocosHtml = blocos.map((b) => `
+      <div class="bloco" data-ini="${b.ini}" data-fim="${b.fim}">
+        <h3>${b.ini}–${b.fim} min — ${esc(b.s.t)}</h3>
+        ${principais.length > 1 || b.s.t !== b.r.titulo ? `<div class="small muted">${esc(b.r.materia)}${b.s.t !== b.r.titulo ? ` · ${esc(b.r.titulo)}` : ""}</div>` : ""}
+        <ul class="checklist">${b.s.itens.map((t, ii) => itemHtml(b.r, b.s, b.si, t, ii)).join("")}</ul>
+      </div>`).join("");
+
+    const relembrarHtml = relembrar.length ? `
+      <div class="card">
+        <h2>${tPrincipal}–${total} min — Relembrar rápido</h2>
+        <p class="small muted">Assuntos de 7 e 30 dias atrás. Leia os títulos, tente lembrar os pontos e só depois abra para conferir.</p>
+        ${relembrar.map(({ r, n }) => {
+          const ok = r.etapas?.[n] === hoje();
+          return `<details class="relembrar ${ok ? "ok" : ""}">
+            <summary><strong>${esc(r.materia)}</strong> — ${esc(r.titulo)} <span class="chip">há ${n} dias</span>${ok ? `<span class="chip accent">✓ relembrado</span>` : ""}</summary>
+            ${r.secoes.map((s) => `<div class="small" style="margin-top:.5rem"><strong>${esc(s.t)}</strong><ul>${s.itens.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`).join("")}
+            ${ok ? "" : `<button class="btn sm ok" data-relembrei="${esc(r.id)}" data-n="${n}">Relembrei ✓</button>`}
+          </details>`;
+        }).join("")}
+      </div>` : "";
+
+    const atrasadasHtml = atrasadas.length && !regId ? `
+      <div class="card notice">
+        <h2>Ficaram sem revisão (${atrasadas.length})</h2>
+        <p class="small muted">Não tente pôr tudo em dia de uma vez: faça a revisão de hoje primeiro. Se sobrar tempo, revise uma destas; se não, pule — ela volta na olhada de 7 dias.</p>
+        ${atrasadas.map((r) => `<div class="row" style="margin-bottom:.4rem">
+          <span class="small"><strong>${dataCurta(r.data)}</strong> · ${esc(r.materia)} — ${esc(r.titulo)}</span><span class="spacer"></span>
+          <a class="btn sm" href="#/revisao?reg=${esc(r.id)}">Revisar</a>
+          <button class="btn sm" data-pular="${esc(r.id)}">Pular</button></div>`).join("")}
+      </div>` : "";
+
+    const cardsBtns = principais.filter(nCardsReg).map((r) =>
+      `<a class="btn sm" href="#/estudar?reg=${esc(r.id)}&modo=todos">🃏 Flashcards: ${esc(r.materia)} (${nCardsReg(r)})</a>`).join("");
+
+    const vazio = !principais.length;
+    $app.innerHTML = `
+      ${regId ? `<a href="#/revisao" class="small">← Revisão de hoje</a>` : ""}
+      <h1 style="${regId ? "margin-top:.5rem" : ""}">Checklist de revisão — ${total} min</h1>
+      <p class="muted small">${vazio ? "" : `Revisando o estudo de <strong>${dataBR(principais[0].data)}</strong>. `}A ideia é recordar os pontos principais e fixar os prazos que mais confundem nas provas. Revisão curta todo dia rende mais que um dia inteiro de revisão.</p>
+      ${vazio ? `<div class="card empty">
+          <h2>Nada para revisar hoje</h2>
+          <p>A revisão de amanhã sai do que você anotar hoje no Diário.</p>
+          <a class="btn primary" href="#/diario">Anotar o estudo de hoje</a>
+        </div>` : `
+      <div class="card">
+        <div class="row"><h2 style="margin:0">Progresso da revisão</h2><span class="spacer"></span><span class="pct">${pct}%</span></div>
+        <div class="progress ok" style="margin:.6rem 0 .4rem"><span style="width:${pct}%"></span></div>
+        <div class="small muted">${feitos} de ${nItens} itens revisados${pct === 100 ? " · ✓ revisão concluída 🎉" : ""}</div>
+        <div class="row" style="margin-top:.8rem">
+          <button class="btn sm primary" id="iniciar">▶ Iniciar ${total} min</button>
+          <span id="relogio" class="relogio small"></span>
+          <span class="spacer"></span>
+          <a class="btn sm ${teste ? "primary" : ""}" href="${link({ teste: teste ? null : "1" })}" title="Esconde a resposta dos itens 'pergunta: resposta'">🙈 Modo teste</a>
+          <select id="minutos" title="Minutos de revisão">${[20, 30, 40, 50, 60].map((n) => `<option value="${n}" ${n === total ? "selected" : ""}>${n} min</option>`).join("")}</select>
+        </div>
+        ${teste ? `<p class="small muted" style="margin:.6rem 0 0">Modo teste: tente responder de cabeça, toque em “mostrar” para conferir e depois marque o item.</p>` : ""}
+      </div>
+      <div class="card">${blocosHtml}
+        <div class="row" style="margin-top:.75rem">
+          ${cardsBtns}
+          <span class="spacer"></span>
+          ${principais.map((r) => `<a class="btn sm" href="#/diario?edit=${esc(r.id)}">Editar ${principais.length > 1 ? esc(r.materia) : "anotação"}</a>`).join("")}
+          ${pct < 100 ? `<button class="btn sm" id="tudo">Marcar tudo</button>` : ""}
+        </div>
+      </div>`}
+      ${relembrarHtml}
+      ${atrasadasHtml}`;
+
+    if (vazio) return;
+    const atualizar = (min) => $app.querySelectorAll(".bloco").forEach((b) =>
+      b.classList.toggle("agora", min >= +b.dataset.ini && min < +b.dataset.fim));
+    const iniciar = cronometro("rev:" + hoje(), total, document.getElementById("relogio"), atualizar);
+    document.getElementById("iniciar").onclick = iniciar;
+    document.getElementById("minutos").onchange = (e) => { state.minutosRevisao = +e.target.value; save(); render(); };
+
+    const concluirSe = (r) => {
+      const its = itensDe(r);
+      r.etapas = r.etapas || {};
+      if (its.every((it) => r.checks[it.k])) r.etapas[1] = r.etapas[1] || hoje();
+      else if (r.etapas[1] === hoje()) delete r.etapas[1];
+    };
+    $app.querySelectorAll("li.check").forEach((li) => li.onclick = (e) => {
+      const oc = e.target.closest(".oculto");
+      if (oc) { oc.hidden = true; oc.nextElementSibling.hidden = false; return; }
+      const r = state.registros.find((x) => x.id === li.dataset.reg);
+      r.checks = r.checks || {};
+      if (r.checks[li.dataset.k]) delete r.checks[li.dataset.k]; else r.checks[li.dataset.k] = true;
+      concluirSe(r); marcarDiaEstudado(); save();
+      const y = window.scrollY; render(); window.scrollTo(0, y);
+    });
+    const tudo = document.getElementById("tudo");
+    if (tudo) tudo.onclick = () => {
+      principais.forEach((r) => { r.checks = r.checks || {}; itensDe(r).forEach((it) => r.checks[it.k] = true); concluirSe(r); });
+      marcarDiaEstudado(); save(); render();
+    };
+    $app.querySelectorAll("[data-relembrei]").forEach((b) => b.onclick = (e) => {
+      e.preventDefault();
+      const r = state.registros.find((x) => x.id === b.dataset.relembrei);
+      r.etapas = r.etapas || {}; r.etapas[b.dataset.n] = hoje();
+      marcarDiaEstudado(); save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+    });
+    $app.querySelectorAll("[data-pular]").forEach((b) => b.onclick = () => {
+      const r = state.registros.find((x) => x.id === b.dataset.pular);
+      r.etapas = r.etapas || {}; r.etapas[1] = "pulado"; save(); render();
+    });
+  }
+
+  // ───────── Diário de estudo ─────────
+  function viewDiario(_, q) {
+    const edit = state.registros.find((r) => r.id === q.get("edit"));
+    const mats = unique([...state.registros.map((r) => r.materia), ...materias()]).sort(ordemMateria);
+    const textoDe = (r) => r.secoes.map((s) => `${s.t}:\n${s.itens.map((t) => "- " + t).join("\n")}`).join("\n\n");
+    const porDia = {};
+    [...state.registros].sort((a, b) => b.data.localeCompare(a.data)).forEach((r) => (porDia[r.data] = porDia[r.data] || []).push(r));
+    const status = (r) => {
+      const e = r.etapas || {};
+      return ETAPAS.map((n) => {
+        const nome = n === 1 ? "D+1" : `${n} dias`;
+        if (e[n] === "pulado") return `<span class="chip">${nome}: pulada</span>`;
+        if (e[n]) return `<span class="chip accent">${nome} ✓</span>`;
+        return diasEntre(r.data, hoje()) >= n ? `<span class="chip warn">${nome} pendente</span>` : "";
+      }).join("");
+    };
+
+    $app.innerHTML = `
+      <a href="#/revisao" class="small">← Revisão</a>
+      <h1 style="margin-top:.5rem">Diário de estudo</h1>
+      <p class="muted small">Ao terminar cada matéria do dia, anote aqui os pontos principais (5 a 15 itens curtos). Amanhã eles viram o checklist da revisão de ${state.minutosRevisao} min, e voltam como olhada rápida com 7 e 30 dias.</p>
+      <div class="card">
+        <h2>${edit ? "Editar anotação" : "O que estudei"}</h2>
+        <div class="row">
+          <div><label for="data">Dia</label><input type="date" id="data" value="${esc(edit ? edit.data : hoje())}"></div>
+          <div style="flex:1;min-width:200px"><label for="materia">Matéria</label>
+            <input id="materia" list="listaMat" style="width:100%" placeholder="Ex.: Direito Processual Civil" value="${esc(edit?.materia || "")}">
+            <datalist id="listaMat">${mats.map((m) => `<option value="${esc(m)}">`).join("")}</datalist></div>
+        </div>
+        <label for="titulo">Assunto / tópicos</label>
+        <input id="titulo" style="width:100%" placeholder="Ex.: Execução em geral e cumprimento de sentença" value="${esc(edit?.titulo || "")}">
+        <label for="resumo">Pontos principais</label>
+        <textarea id="resumo" style="min-height:220px" placeholder="1. Cumprimento de Sentença (arts. 513–538)
+- Pagamento voluntário: 15 dias (art. 523)
+- Se não pagar: multa de 10% + honorários de 10%
+- Impugnação: 15 dias após o prazo do pagamento voluntário (art. 525)
+
+2. Execução em Geral
+- Título executivo: certeza, liquidez e exigibilidade (art. 783)">${esc(edit ? textoDe(edit) : "")}</textarea>
+        <p class="small muted">Linha com número (“1. …”) ou terminada em “:” vira título de bloco; as demais viram itens. Pode colar o checklist que o ChatGPT gerar. Escreva itens no formato <strong>“pergunta: resposta”</strong> para usar o modo teste e virar flashcard.</p>
+        <label style="font-weight:400"><input type="checkbox" id="cards" ${!edit || edit.cards ? "checked" : ""}> Criar flashcards dos itens “pergunta: resposta”</label>
+        <div class="row" style="margin-top:.75rem">
+          <button class="btn primary" id="salvar">${edit ? "Salvar alterações" : "Salvar no diário"}</button>
+          ${edit ? `<a class="btn" href="#/diario">Cancelar</a><span class="spacer"></span><button class="btn bad sm" id="excluir">Excluir</button>` : ""}
+        </div>
+        <div id="previa"></div>
+      </div>
+      <div class="card">
+        <h2>Últimos registros</h2>
+        ${Object.keys(porDia).length ? Object.entries(porDia).slice(0, 30).map(([d, rs]) => `
+          <div class="dispositivo">
+            <div class="rot">${dataBR(d)}${d === hoje() ? " · hoje" : ""}</div>
+            ${rs.map((r) => `<div class="row" style="margin-top:.3rem">
+              <span><strong>${esc(r.materia)}</strong> — ${esc(r.titulo)} <span class="small muted">(${itensDe(r).length} itens${nCardsReg(r) ? `, ${nCardsReg(r)} cards` : ""})</span></span>
+              <span class="spacer"></span>${status(r)}
+              <a class="btn sm" href="#/diario?edit=${esc(r.id)}">Editar</a></div>`).join("")}
+          </div>`).join("") : `<p class="small muted">Nada anotado ainda.</p>`}
+      </div>`;
+
+    const g = (id) => document.getElementById(id).value.trim();
+    const previa = () => {
+      const s = parseResumo(document.getElementById("resumo").value, g("titulo") || g("materia") || "Pontos principais");
+      const n = s.reduce((a, x) => a + x.itens.length, 0);
+      const nc = s.flatMap((x) => x.itens).filter(dividir).length;
+      document.getElementById("previa").innerHTML = n ? `<p class="small muted" style="margin:.75rem 0 0">${s.length} bloco(s), ${n} item(ns)${nc ? `, ${nc} no formato pergunta: resposta` : ""}${n > 25 ? " · <strong>muitos itens</strong>: tente deixar só o essencial para caber na revisão" : ""}.</p>` : "";
+      return s;
+    };
+    document.getElementById("resumo").oninput = previa;
+    previa();
+    document.getElementById("salvar").onclick = () => {
+      const secoes = previa();
+      if (!g("materia")) return alert("Informe a matéria.");
+      if (!secoes.length) return alert("Escreva pelo menos um ponto principal.");
+      const r = edit || { id: Date.now().toString(36), checks: {}, etapas: {} };
+      const mudouTexto = edit && JSON.stringify(edit.secoes) !== JSON.stringify(secoes);
+      Object.assign(r, { data: g("data") || hoje(), materia: g("materia"), titulo: g("titulo") || secoes[0].t, secoes, cards: document.getElementById("cards").checked });
+      if (mudouTexto) r.checks = {};
+      if (!edit) state.registros.push(r);
+      gerarCardsDoRegistro(r);
+      marcarDiaEstudado(); save();
+      if (location.hash === "#/diario") render(); else location.hash = "#/diario";
+    };
+    const ex = document.getElementById("excluir");
+    if (ex) ex.onclick = () => {
+      if (!confirm("Excluir esta anotação (e os flashcards gerados dela)?")) return;
+      state.registros = state.registros.filter((r) => r.id !== edit.id);
+      state.customCards.filter((c) => c.reg === edit.id).forEach((c) => delete state.cards[c.id]);
+      state.customCards = state.customCards.filter((c) => c.reg !== edit.id);
+      save(); location.hash = "#/diario";
+    };
+  }
+
+  // ───────── Discursiva semanal ─────────
+  const CHECK_DISC = [
+    ["Estrutura", [
+      ["intro", "Introdução apresenta o tema e já responde a pergunta central"],
+      ["paragrafos", "Fundamentação em parágrafos próprios, um argumento por parágrafo"],
+      ["conclusao", "Conclusão retoma e fecha a resposta, sem argumento novo"],
+      ["quesitos", "Respondi a todos os quesitos do enunciado, na ordem pedida"]]],
+    ["Fundamentação", [
+      ["artigos", "Citei os dispositivos legais corretos (artigo e lei)"],
+      ["conferi", "Conferi na lei seca tudo o que citei"],
+      ["juris", "Mencionei súmula ou jurisprudência quando cabia"],
+      ["conceito", "Nenhum erro de conceito"]]],
+    ["Escrita", [
+      ["linhas", "Respeitei o limite de linhas"],
+      ["formal", "Linguagem formal e impessoal (sem “eu acho”)"],
+      ["gramatica", "Sem erros de ortografia, acentuação e concordância"],
+      ["conectivos", "Frases curtas e conectivos claros (portanto, ademais, assim)"]]]
+  ];
+  const temasDisc = () => [...(window.TEMAS_DISCURSIVA || []), ...state.temasDisc];
+  function semanasDisc() {
+    if (!state.discInicio) { state.discInicio = segundaDe(hoje()); save(); }
+    const fim = segundaDe(DATA_PROVA), sems = [];
+    for (let s = state.discInicio; s <= fim; s = somaDias(s, 7)) sems.push(s);
+    return sems;
+  }
+  const corrigidas = () => state.discursivas.filter((d) => d.status === "corrigida");
+  function semanaDisc() {
+    const sems = semanasDisc(), feitasSem = new Set(corrigidas().map((d) => segundaDe(d.data)));
+    return { sems, feitasSem, total: sems.length, feitas: sems.filter((s) => feitasSem.has(s)).length, feita: feitasSem.has(segundaDe(hoje())) };
+  }
+
+  function viewDiscursiva() {
+    const { sems, feitasSem, feita } = semanaDisc();
+    const atual = segundaDe(hoje());
+    const emAndamento = state.discursivas.find((d) => d.status !== "corrigida");
+    const feitasTemas = new Set(state.discursivas.map((d) => d.temaId));
+    const temas = temasDisc();
+    const sugerido = temas.find((t) => !feitasTemas.has(t.id));
+
+    // pontos fracos: itens da autocorreção que ficaram desmarcados
+    const falhas = {};
+    corrigidas().forEach((d) => CHECK_DISC.forEach(([, its]) => its.forEach(([k, nome]) => { if (!d.checks?.[k]) falhas[nome] = (falhas[nome] || 0) + 1; })));
+    const topFalhas = Object.entries(falhas).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const notas = corrigidas().filter((d) => d.nota !== "" && d.nota != null);
+
+    $app.innerHTML = `
+      <h1>Discursiva da semana</h1>
+      <p class="muted small">1 treino por semana até a prova (31/01/2027): escrever com tempo marcado → corrigir com a lei aberta → anotar as falhas. A semana só conta depois da correção.</p>
+      <div class="card">
+        <h2>${feita ? "✓ Semana cumprida" : "Treino desta semana pendente"}</h2>
+        <div class="semanas">${sems.map((s) => `<span class="sem ${feitasSem.has(s) ? "ok" : s < atual ? "perdida" : ""} ${s === atual ? "atual" : ""}" title="Semana de ${dataBR(s)}">${dataCurta(s)}${feitasSem.has(s) ? " ✓" : ""}</span>`).join("")}</div>
+        <div class="row" style="margin-top:1rem">
+          ${emAndamento ? `<a class="btn primary" href="#/treino/${esc(emAndamento.id)}">Continuar: ${esc(emAndamento.titulo)}</a>`
+            : sugerido ? `<a class="btn primary" href="#/treino?tema=${esc(sugerido.id)}">Treinar: ${esc(sugerido.titulo)}</a>` : ""}
+          <a class="btn" href="#/treino">Tema livre</a>
+        </div>
+      </div>
+      ${topFalhas.length ? `<div class="card notice">
+        <h2>Onde você mais erra</h2>
+        <ul class="small">${topFalhas.map(([n, c]) => `<li>${esc(n)} <span class="muted">(${c} de ${corrigidas().length} treinos)</span></li>`).join("")}</ul>
+        ${notas.length ? `<p class="small muted" style="margin:0">Notas: ${notas.map((d) => esc(d.nota)).join(" → ")}</p>` : ""}
+      </div>` : ""}
+      <div class="card">
+        <h2>Banco de temas</h2>
+        <p class="small muted">Temas de treino escritos para conteúdos que costumam cair em Técnico Judiciário de TRF. Confira sempre com o edital do TRF3 e acrescente as discursivas de provas anteriores que encontrar.</p>
+        ${temas.map((t) => `<div class="dispositivo"><div class="row">
+            <span class="chip accent">${esc(t.materia)}</span>${feitasTemas.has(t.id) ? `<span class="chip">✓ treinado</span>` : ""}${t.custom ? `<span class="chip">meu</span>` : ""}
+            <span class="spacer"></span><a class="btn sm" href="#/treino?tema=${esc(t.id)}">Treinar</a>
+            ${t.custom ? `<button class="btn sm bad" data-deltema="${esc(t.id)}">Excluir</button>` : ""}</div>
+            <div><strong>${esc(t.titulo)}</strong></div>
+            <div class="small muted" style="white-space:pre-line">${esc(t.enunciado)}</div></div>`).join("")}
+        <details style="margin-top:1rem"><summary class="btn sm">+ Adicionar tema (ex.: discursiva de prova anterior)</summary>
+          <label for="tMat">Matéria</label><input id="tMat" style="width:100%">
+          <label for="tTit">Título curto</label><input id="tTit" style="width:100%" placeholder="Ex.: TRF3 2019 — Processo administrativo">
+          <label for="tEnun">Enunciado</label><textarea id="tEnun"></textarea>
+          <label for="tPontos">Pontos esperados / espelho (um por linha, opcional)</label><textarea id="tPontos" style="min-height:90px"></textarea>
+          <label for="tLin">Limite de linhas</label><input id="tLin" type="number" value="30" min="5" max="90">
+          <button class="btn primary" id="addTema" style="margin-top:.75rem">Salvar tema</button>
+        </details>
+      </div>
+      <div class="card">
+        <h2>Histórico (${state.discursivas.length})</h2>
+        ${state.discursivas.length ? [...state.discursivas].reverse().map((d) => `<div class="row dispositivo">
+          <span><strong>${dataBR(d.data)}</strong> · ${esc(d.titulo)}</span><span class="spacer"></span>
+          ${d.status === "corrigida" ? `<span class="chip accent">nota ${esc(d.nota ?? "—")}</span>` : `<span class="chip warn">${d.status === "escrita" ? "falta corrigir" : "escrevendo"}</span>`}
+          <a class="btn sm" href="#/treino/${esc(d.id)}">Abrir</a></div>`).join("") : `<p class="small muted">Nenhum treino ainda.</p>`}
+      </div>`;
+
+    const add = document.getElementById("addTema");
+    add.onclick = () => {
+      const g = (id) => document.getElementById(id).value.trim();
+      if (!g("tTit") || !g("tEnun")) return alert("Preencha título e enunciado.");
+      state.temasDisc.push({ id: "meu-" + Date.now().toString(36), custom: true, materia: g("tMat") || "Geral", titulo: g("tTit"),
+        enunciado: g("tEnun"), linhas: +g("tLin") || 30, pontos: g("tPontos").split("\n").map((x) => x.trim()).filter(Boolean) });
+      save(); render();
+    };
+    $app.querySelectorAll("[data-deltema]").forEach((b) => b.onclick = () => {
+      if (!confirm("Excluir este tema?")) return;
+      state.temasDisc = state.temasDisc.filter((t) => t.id !== b.dataset.deltema); save(); render();
+    });
+  }
+
+  function viewTreino(parts, q) {
+    let d = state.discursivas.find((x) => x.id === parts[1]);
+    if (!d) {
+      const t = temasDisc().find((x) => x.id === q.get("tema"));
+      d = { id: Date.now().toString(36), data: hoje(), temaId: t?.id || null, titulo: t?.titulo || "Tema livre", materia: t?.materia || "",
+        enunciado: t?.enunciado || "", pontos: t?.pontos || [], linhas: t?.linhas || 30, texto: "", minutos: 60, status: "escrevendo",
+        checks: {}, pontosOk: {}, falhas: { fund: "", org: "", esc: "" }, leis: "", nota: "", proxima: "", espelho: "" };
+      state.discursivas.push(d); save();
+      history.replaceState(null, "", "#/treino/" + d.id);
+    }
+    const livre = !d.temaId;
+    const corrigindo = d.status !== "escrevendo";
+    const ultimaDica = [...corrigidas()].reverse().find((x) => x.id !== d.id && x.proxima);
+
+    $app.innerHTML = `
+      <a href="#/discursiva" class="small">← Discursiva</a>
+      <h1 style="margin-top:.5rem">${esc(d.titulo)}</h1>
+      ${ultimaDica && !corrigindo ? `<div class="card notice small"><strong>Lembrete do último treino:</strong> ${esc(ultimaDica.proxima)}</div>` : ""}
+      <div class="card">
+        ${livre && !corrigindo ? `<label for="eTit">Título</label><input id="eTit" style="width:100%" value="${esc(d.titulo === "Tema livre" ? "" : d.titulo)}" placeholder="Ex.: Responsabilidade civil do Estado">
+          <label for="eEnun">Enunciado (cole a questão)</label><textarea id="eEnun" style="min-height:90px">${esc(d.enunciado)}</textarea>`
+          : `<div class="enun" style="margin-top:0">${esc(d.enunciado)}</div>`}
+        <div class="row small muted">
+          <span>Limite: <input id="eLin" type="number" min="5" max="90" value="${esc(d.linhas)}" style="width:4.5rem" ${corrigindo ? "disabled" : ""}> linhas</span>
+          ${corrigindo ? "" : `<span>Tempo: <select id="eMin">${[30, 45, 60, 90].map((n) => `<option ${n === d.minutos ? "selected" : ""}>${n}</option>`).join("")}</select> min</span>
+          <button class="btn sm primary" id="iniciar">▶ Iniciar cronômetro</button>`}
+          <span id="relogio" class="relogio"></span>
+        </div>
+      </div>
+      <details class="card small" ${corrigindo ? "" : "open"}><summary><strong>Roteiro da resposta</strong></summary>
+        <ol>
+          <li><strong>Antes de escrever (5 min):</strong> sublinhe o que o enunciado pede e liste os artigos que vai usar.</li>
+          <li><strong>Introdução (2–4 linhas):</strong> situe o tema e já dê a resposta direta.</li>
+          <li><strong>Fundamentação:</strong> um parágrafo por quesito, com artigo/lei, súmula ou jurisprudência e a aplicação ao caso.</li>
+          <li><strong>Conclusão (2–3 linhas):</strong> retome a resposta, sem argumento novo.</li>
+        </ol>
+      </details>
+      <div class="card">
+        <label for="texto" style="margin-top:0">Sua resposta</label>
+        <textarea id="texto" class="folha" ${corrigindo ? "readonly" : ""} placeholder="Introdução…&#10;&#10;Fundamentação…&#10;&#10;Conclusão…">${esc(d.texto)}</textarea>
+        <p class="small muted" id="contagem"></p>
+        ${corrigindo ? `<button class="btn sm" id="reabrir">Voltar a editar o texto</button>` : `<button class="btn primary" id="terminei">Terminei — corrigir</button>`}
+      </div>
+      ${corrigindo ? `
+      <div class="card">
+        <h2>Correção</h2>
+        <p class="small muted">Abra a lei seca e confira cada artigo citado. Marque só o que realmente está certo.</p>
+        ${d.pontos.length ? `<h3>Pontos esperados</h3><ul class="checklist">${d.pontos.map((p, i) => `<li class="check ${d.pontosOk[i] ? "ok" : ""}" data-ponto="${i}"><span class="caixa">${d.pontosOk[i] ? "✓" : ""}</span><span>${esc(p)}</span></li>`).join("")}</ul>` : ""}
+        <label for="espelho">Espelho / gabarito oficial (cole depois de escrever, opcional)</label>
+        <textarea id="espelho" style="min-height:80px">${esc(d.espelho || "")}</textarea>
+        ${CHECK_DISC.map(([grupo, its]) => `<h3 style="margin-top:1rem">${grupo}</h3><ul class="checklist">${its.map(([k, nome]) =>
+          `<li class="check ${d.checks[k] ? "ok" : ""}" data-ck="${k}"><span class="caixa">${d.checks[k] ? "✓" : ""}</span><span>${esc(nome)}</span></li>`).join("")}</ul>`).join("")}
+        <label for="fFund">Falhas de fundamentação</label><textarea id="fFund" style="min-height:60px" placeholder="Ex.: citei art. 523 mas o prazo da impugnação é do art. 525">${esc(d.falhas.fund)}</textarea>
+        <label for="fOrg">Falhas de organização</label><textarea id="fOrg" style="min-height:60px">${esc(d.falhas.org)}</textarea>
+        <label for="fEsc">Falhas de escrita</label><textarea id="fEsc" style="min-height:60px">${esc(d.falhas.esc)}</textarea>
+        <label for="leis">Artigos que conferi na lei</label><input id="leis" style="width:100%" value="${esc(d.leis)}" placeholder="Ex.: CPC arts. 523, 525">
+        <div class="row">
+          <div><label for="nota">Nota (0 a 10)</label><input id="nota" type="number" min="0" max="10" step="0.5" value="${esc(d.nota)}" style="width:6rem"></div>
+          <div style="flex:1;min-width:220px"><label for="proxima">O que fazer diferente na próxima</label><input id="proxima" style="width:100%" value="${esc(d.proxima)}"></div>
+        </div>
+        <div class="row" style="margin-top:1rem">
+          <button class="btn primary" id="salvarCorr">${d.status === "corrigida" ? "Salvar correção" : "Concluir correção ✓"}</button>
+          <span class="spacer"></span><button class="btn sm bad" id="excluir">Excluir treino</button>
+        </div>
+      </div>` : `<div class="row"><span class="spacer"></span><button class="btn sm bad" id="excluir">Excluir treino</button></div>`}`;
+
+    const $ = (id) => document.getElementById(id);
+    const contar = () => {
+      const t = $("texto").value;
+      const palavras = (t.match(/\S+/g) || []).length;
+      // folha de prova: ~70 caracteres por linha; cada parágrafo começa linha nova
+      const linhas = t.split("\n").reduce((n, p) => n + Math.max(1, Math.ceil(p.length / 70)), 0) * (t.trim() ? 1 : 0);
+      const lim = +($("eLin").value) || d.linhas;
+      $("contagem").innerHTML = `${palavras} palavras · ≈ ${linhas} de ${lim} linhas${linhas > lim ? ` · <strong style="color:var(--bad)">passou do limite</strong>` : ""}`;
+    };
+    contar();
+    const guardar = () => {
+      d.texto = $("texto").value;
+      if ($("eLin")) d.linhas = +$("eLin").value || d.linhas;
+      if ($("eMin")) d.minutos = +$("eMin").value;
+      if ($("eTit")) d.titulo = $("eTit").value.trim() || "Tema livre";
+      if ($("eEnun")) d.enunciado = $("eEnun").value;
+      save();
+    };
+    if (!corrigindo) {
+      $("texto").oninput = () => { contar(); guardar(); };
+      ["eLin", "eMin", "eTit", "eEnun"].forEach((id) => { if ($(id)) $(id).onchange = () => { guardar(); contar(); }; });
+      if (d.inicio && !relogio["disc:" + d.id]) relogio["disc:" + d.id] = d.inicio;
+      const iniciar = cronometro("disc:" + d.id, d.minutos, $("relogio"));
+      $("iniciar").onclick = () => { guardar(); d.inicio = Date.now(); save(); iniciar(); };
+      $("terminei").onclick = () => {
+        guardar();
+        if (!d.texto.trim()) return alert("Escreva a resposta antes de corrigir.");
+        if (relogio["disc:" + d.id]) d.tempoUsado = Math.round((Date.now() - relogio["disc:" + d.id]) / 60000);
+        d.status = "escrita"; save(); render();
+      };
+    } else {
+      if (d.tempoUsado) $("relogio").textContent = `escrita em ${d.tempoUsado} min`;
+      $("reabrir").onclick = () => { d.status = "escrevendo"; save(); render(); };
+      const lerCampos = () => {
+        Object.assign(d.falhas, { fund: $("fFund").value, org: $("fOrg").value, esc: $("fEsc").value });
+        Object.assign(d, { leis: $("leis").value, nota: $("nota").value, proxima: $("proxima").value, espelho: $("espelho").value });
+      };
+      $app.querySelectorAll("[data-ck],[data-ponto]").forEach((li) => li.onclick = () => {
+        lerCampos();
+        const [obj, k] = li.dataset.ck ? [d.checks, li.dataset.ck] : [d.pontosOk, li.dataset.ponto];
+        if (obj[k]) delete obj[k]; else obj[k] = true;
+        save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+      });
+      $("salvarCorr").onclick = () => {
+        lerCampos();
+        if (d.status !== "corrigida") { d.status = "corrigida"; d.data = hoje(); }
+        marcarDiaEstudado(); save(); location.hash = "#/discursiva";
+      };
+    }
+    $("excluir").onclick = () => {
+      if (!confirm("Excluir este treino?")) return;
+      state.discursivas = state.discursivas.filter((x) => x.id !== d.id); save(); location.hash = "#/discursiva";
+    };
+  }
+
   // ───────── Meus cards + backup ─────────
   function viewMeus() {
     const ms = materias();
+    const meus = state.customCards.filter((c) => !c.reg);
     $app.innerHTML = `
       <h1>Meus cards</h1>
       <div class="card">
@@ -752,8 +1340,8 @@ ${esc(x.comentario)}</div>`;
       </div>
 
       <div class="card">
-        <h2>Cards criados por você (${state.customCards.length})</h2>
-        ${state.customCards.length ? state.customCards.map((c) => `
+        <h2>Cards criados por você (${meus.length})</h2>
+        ${meus.length ? meus.map((c) => `
           <div class="dispositivo">
             <div class="row"><span class="chip accent">${esc(c.materia)}</span><span class="chip">${esc(c.tema)}</span><span class="spacer"></span>
             <button class="btn sm bad" data-del="${esc(c.id)}">Excluir</button></div>
@@ -764,7 +1352,7 @@ ${esc(x.comentario)}</div>`;
 
       <div class="card">
         <h2>Backup</h2>
-        <p class="small muted">O progresso fica salvo só neste navegador. Exporte para levar ao celular/computador ou para não perder.</p>
+        <p class="small muted">${nativo ? "No app, o progresso fica salvo no celular e uma cópia automática é gravada todo dia em Downloads/RumoAprovacao (últimos 14 dias). Para restaurar, use Importar backup e escolha um desses arquivos." : "O progresso fica salvo só neste navegador. Exporte para levar ao celular/computador ou para não perder."}</p>
         <div class="row">
           <button class="btn" id="exportar">Exportar backup</button>
           <label class="btn" style="margin:0">Importar backup<input type="file" id="importar" accept=".json" hidden></label>
@@ -793,8 +1381,35 @@ ${esc(x.comentario)}</div>`;
         const s = JSON.parse(await f.text());
         if (!s || typeof s !== "object" || !s.cards) throw new Error();
         if (!confirm("Substituir o progresso atual pelo backup?")) return;
-        state = Object.assign(defaultState(), s); save(); render();
+        state = Object.assign(defaultState(), s); delete state.restaurarPendente; save(); render();
       } catch { alert("Arquivo de backup inválido."); }
+    };
+  }
+
+  // ───────── App Android: proteção dos dados em atualização / reinstalação ─────────
+  function aplicarBackup(texto) {
+    const s = JSON.parse(texto);
+    if (!s || typeof s !== "object" || !s.cards) throw new Error("backup inválido");
+    state = Object.assign(defaultState(), s);
+    delete state.restaurarPendente;
+    save();
+  }
+  if (nativo) {
+    const local = localStorage.getItem(KEY);
+    if (local) {
+      // primeira abertura de uma versão nova: guarda uma cópia antes de qualquer alteração
+      try { nativo.backupAtualizacao(local); } catch (e) { /* segue */ }
+    } else {
+      // instalação nova: tenta restaurar sozinho o backup mais recente da pasta
+      let restaurou = false;
+      try { const b = nativo.lerUltimoBackup(); if (b) { aplicarBackup(b); restaurou = true; } } catch (e) { /* segue */ }
+      if (restaurou) setTimeout(() => alert("Seu progresso foi restaurado do último backup ✓"), 300);
+      else { state.restaurarPendente = true; save(); }
+    }
+    window.__restaurarBackup = (texto) => {
+      if (!texto) return;
+      try { aplicarBackup(texto); alert("Progresso restaurado ✓"); location.hash = "#/"; render(); }
+      catch (e) { alert("Esse arquivo não é um backup válido. Escolha um arquivo backup-auto-… ou backup-atualizacao-…"); }
     };
   }
 

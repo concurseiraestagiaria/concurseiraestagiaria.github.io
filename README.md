@@ -6,6 +6,8 @@ Site de estudos estático (HTML/CSS/JS puro, sem build) para o concurso de Anali
 - **Provas**: as 180 questões reais de Analista Judiciário – Área Fim do TJMS (FGV 2022, 2024 e 2025), com gabarito definitivo, comentário, estatística de acerto e filtro por matéria / não respondidas / erradas.
 - **Leis (lei seca)**: leitura diária em trechos curtos, com progresso, “mais cobrados”, estrelas e busca.
 - **Importar lei**: cole o texto do Planalto e o site separa artigo por artigo.
+- **Revisão diária (TRF3)**: anote no *Diário* os pontos principais de cada matéria estudada; no dia seguinte eles viram um checklist de revisão de 40 min dividido em blocos de tempo (com cronômetro e modo teste), e voltam como olhada rápida com 7 e 30 dias. Itens “pergunta: resposta” viram flashcards.
+- **Discursiva semanal**: 1 treino por semana até 31/01/2027, com banco de temas (`data/discursivas.js`), cronômetro, contador de linhas, roteiro introdução/fundamentação/conclusão, autocorreção e histórico de falhas.
 - **Meus cards** + backup (exportar/importar JSON).
 
 O progresso fica no `localStorage` do navegador. Use o backup para trocar de aparelho.
@@ -22,6 +24,8 @@ provas/               PDFs originais (cadernos tipos 1–4 e gabaritos)
 data/flashcards.js    cards
 data/leis/cf88.js     CF/88 (texto integral, com 🔥 e “caiu no TJMS”) — uma lei por arquivo
 data/leis/lei3310.js  Estatuto dos Servidores do PJMS (Lei 3.310/2006, consolidado ALEMS)
+data/leis/cp.js       Código Penal (compilado do Planalto, com epígrafes dos artigos)
+data/discursivas.js   temas de treino de discursiva
 ```
 
 ## Como adicionar conteúdo

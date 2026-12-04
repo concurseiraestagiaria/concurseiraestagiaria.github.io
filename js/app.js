@@ -799,6 +799,7 @@ ${esc(x.comentario)}</div>`;
   const DATA_PROVA = "2027-01-31";
   const ETAPAS = [1, 7, 30]; // revisão completa no dia seguinte; olhada rápida com 7 e 30 dias
   const relogio = {};        // início dos cronômetros desta sessão: { chave: ms }
+  const relogioFim = {};     // cronômetros encerrados nesta sessão: { chave: { seg, esgotou } }
   const diasEntre = (a, b) => Math.round((new Date(b + "T12:00") - new Date(a + "T12:00")) / 864e5);
   const dataBR = (d) => d.split("-").reverse().join("/");
   const dataCurta = (d) => d.split("-").reverse().slice(0, 2).join("/");
@@ -873,22 +874,45 @@ ${esc(x.comentario)}</div>`;
   }
 
   // Cronômetro regressivo que sobrevive à troca de tela (enquanto a aba estiver aberta)
-  function cronometro(chave, minutos, el, aoTick) {
+  // pararNoFim: em vez de contar o tempo extra, para no 0:00 e chama aoEncerrar.
+  function cronometro(chave, minutos, el, aoTick, { pararNoFim = false, aoEncerrar } = {}) {
+    const mostrarFim = () => {
+      const f = relogioFim[chave];
+      el.textContent = f.esgotou ? "⏱ Tempo esgotado — revisão encerrada" : `✓ Encerrada em ${mmss(f.seg)}`;
+      el.classList.toggle("esgotado", f.esgotou);
+    };
+    const encerrar = (esgotou = false) => {
+      const ini = relogio[chave];
+      if (!ini) return;
+      relogioFim[chave] = { seg: Math.min(minutos * 60, Math.floor((Date.now() - ini) / 1000)), esgotou };
+      delete relogio[chave];
+      clearInterval(window.__timer);
+      mostrarFim();
+      if (esgotou && navigator.vibrate) navigator.vibrate([300, 150, 300]);
+      if (aoEncerrar) aoEncerrar();
+    };
     const tick = () => {
       const ini = relogio[chave];
       if (!ini) return;
       const passou = Math.floor((Date.now() - ini) / 1000);
       const resta = minutos * 60 - passou;
+      if (pararNoFim && resta <= 0) return encerrar(true);
       el.textContent = resta >= 0 ? `⏱ ${mmss(resta)} restantes` : `⏱ tempo esgotado (+${mmss(-resta)})`;
       el.classList.toggle("esgotado", resta < 0);
       if (aoTick) aoTick(passou / 60);
     };
     clearInterval(window.__timer);
     if (relogio[chave]) { tick(); window.__timer = setInterval(tick, 1000); }
-    return () => { relogio[chave] = Date.now(); tick(); clearInterval(window.__timer); window.__timer = setInterval(tick, 1000); };
+    else if (relogioFim[chave]) mostrarFim();
+    const iniciar = () => { delete relogioFim[chave]; el.classList.remove("esgotado"); relogio[chave] = Date.now(); tick(); clearInterval(window.__timer); window.__timer = setInterval(tick, 1000); };
+    iniciar.encerrar = () => encerrar(false);
+    iniciar.rodando = () => !!relogio[chave];
+    return iniciar;
   }
 
   // ───────── Revisão diária ─────────
+  // Revisão antecipada (anotação de hoje) usa marcações próprias: amanhã a D+1 começa do zero.
+  const checksDe = (r) => r.data === hoje() ? (r.checksHoje = r.checksHoje || {}) : (r.checks = r.checks || {});
   function viewRevisao(_, q) {
     const regId = q.get("reg");
     const teste = q.get("teste") === "1";
@@ -906,7 +930,7 @@ ${esc(x.comentario)}</div>`;
       b.fim = i === blocos.length - 1 ? tPrincipal : Math.max(t0 + 1, Math.round(t0 + (tPrincipal * b.s.itens.length) / nItens));
       t0 = b.fim;
     });
-    const feitos = principais.reduce((n, r) => n + itensDe(r).filter((it) => r.checks?.[it.k]).length, 0);
+    const feitos = principais.reduce((n, r) => n + itensDe(r).filter((it) => checksDe(r)[it.k]).length, 0);
     const pct = nItens ? Math.round((feitos / nItens) * 100) : 0;
     const link = (extra) => {
       const u = new URLSearchParams(q); Object.entries(extra).forEach(([k, v]) => v == null ? u.delete(k) : u.set(k, v));
@@ -914,7 +938,7 @@ ${esc(x.comentario)}</div>`;
     };
 
     const itemHtml = (r, s, si, t, ii) => {
-      const k = `${si}-${ii}`, ok = r.checks?.[k], d = teste && !ok && dividir(t);
+      const k = `${si}-${ii}`, ok = checksDe(r)[k], d = teste && !ok && dividir(t);
       return `<li class="check ${ok ? "ok" : ""}" data-reg="${esc(r.id)}" data-k="${k}">
         <span class="caixa">${ok ? "✓" : ""}</span>
         <span>${d ? `${esc(d.p)}: <span class="oculto" title="toque para ver">mostrar</span><span class="resp" hidden>${esc(d.r)}</span>` : esc(t)}</span>
@@ -955,21 +979,35 @@ ${esc(x.comentario)}</div>`;
       `<a class="btn sm" href="#/estudar?reg=${esc(r.id)}&modo=todos">🃏 Flashcards: ${esc(r.materia)} (${nCardsReg(r)})</a>`).join("");
 
     const vazio = !principais.length;
+    const antecipada = principais.some((r) => r.data === hoje());
+    const deHoje = state.registros.filter((r) => r.data === hoje() && r.id !== regId);
+    const hojeHtml = deHoje.length ? `
+      <div class="card">
+        <h2>Anotado hoje (${deHoje.length})</h2>
+        <p class="small muted">Entra na revisão de amanhã. Se quiser, já dá uma passada agora — amanhã a revisão completa acontece normalmente.</p>
+        ${deHoje.map((r) => `<div class="row" style="margin-bottom:.4rem">
+          <span class="small"><strong>${esc(r.materia)}</strong> — ${esc(r.titulo)} <span class="muted">(${itensDe(r).length} itens)</span></span><span class="spacer"></span>
+          <a class="btn sm" href="#/revisao?reg=${esc(r.id)}">Revisar agora</a></div>`).join("")}
+      </div>` : "";
     $app.innerHTML = `
       ${regId ? `<a href="#/revisao" class="small">← Revisão de hoje</a>` : ""}
-      <h1 style="${regId ? "margin-top:.5rem" : ""}">Checklist de revisão — ${total} min</h1>
+      <div class="row" style="${regId ? "margin-top:.5rem" : ""}"><h1 style="margin:0">Checklist de revisão — ${total} min</h1><span class="spacer"></span>
+        <a class="btn sm primary" href="#/diario">+ Anotar estudo</a></div>
       <p class="muted small">${vazio ? "" : `Revisando o estudo de <strong>${dataBR(principais[0].data)}</strong>. `}A ideia é recordar os pontos principais e fixar os prazos que mais confundem nas provas. Revisão curta todo dia rende mais que um dia inteiro de revisão.</p>
+      ${antecipada ? `<div class="card notice small"><strong>Revisão antecipada</strong> (estudo de hoje): não conta como a revisão do dia seguinte — amanhã ela aparece de novo, completa.</div>` : ""}
       ${vazio ? `<div class="card empty">
           <h2>Nada para revisar hoje</h2>
           <p>A revisão de amanhã sai do que você anotar hoje no Diário.</p>
           <a class="btn primary" href="#/diario">Anotar o estudo de hoje</a>
-        </div>` : `
+        </div>${hojeHtml}` : `
       <div class="card">
         <div class="row"><h2 style="margin:0">Progresso da revisão</h2><span class="spacer"></span><span class="pct">${pct}%</span></div>
         <div class="progress ok" style="margin:.6rem 0 .4rem"><span style="width:${pct}%"></span></div>
         <div class="small muted">${feitos} de ${nItens} itens revisados${pct === 100 ? " · ✓ revisão concluída 🎉" : ""}</div>
+        ${pct === 100 && !antecipada ? `<p class="small" style="margin:.5rem 0 0">Estudou mais hoje? <a href="#/diario">Anote no Diário</a> — vira a revisão de amanhã.</p>` : ""}
         <div class="row" style="margin-top:.8rem">
           <button class="btn sm primary" id="iniciar">▶ Iniciar ${total} min</button>
+          <button class="btn sm ok" id="encerrar" hidden title="Terminou antes do tempo? Encerra o cronômetro">■ Encerrar revisão</button>
           <span id="relogio" class="relogio small"></span>
           <span class="spacer"></span>
           <a class="btn sm ${teste ? "primary" : ""}" href="${link({ teste: teste ? null : "1" })}" title="Esconde a resposta dos itens 'pergunta: resposta'">🙈 Modo teste</a>
@@ -985,17 +1023,29 @@ ${esc(x.comentario)}</div>`;
           ${pct < 100 ? `<button class="btn sm" id="tudo">Marcar tudo</button>` : ""}
         </div>
       </div>`}
+      ${vazio ? "" : hojeHtml}
       ${relembrarHtml}
       ${atrasadasHtml}`;
 
     if (vazio) return;
     const atualizar = (min) => $app.querySelectorAll(".bloco").forEach((b) =>
       b.classList.toggle("agora", min >= +b.dataset.ini && min < +b.dataset.fim));
-    const iniciar = cronometro("rev:" + hoje(), total, document.getElementById("relogio"), atualizar);
-    document.getElementById("iniciar").onclick = iniciar;
+    const btIni = document.getElementById("iniciar"), btFim = document.getElementById("encerrar");
+    const botoes = () => {
+      const rodando = iniciar.rodando();
+      btIni.hidden = rodando; btFim.hidden = !rodando;
+      btIni.textContent = relogioFim[chaveRel] ? `↻ Recomeçar ${total} min` : `▶ Iniciar ${total} min`;
+      if (!rodando) atualizar(-1);
+    };
+    const chaveRel = "rev:" + hoje() + ":" + (regId || "dia");
+    const iniciar = cronometro(chaveRel, total, document.getElementById("relogio"), atualizar, { pararNoFim: true, aoEncerrar: () => setTimeout(botoes) });
+    botoes();
+    btIni.onclick = () => { iniciar(); botoes(); };
+    btFim.onclick = () => { iniciar.encerrar(); botoes(); };
     document.getElementById("minutos").onchange = (e) => { state.minutosRevisao = +e.target.value; save(); render(); };
 
     const concluirSe = (r) => {
+      if (r.data === hoje()) return; // revisão antecipada não conta como D+1
       const its = itensDe(r);
       r.etapas = r.etapas || {};
       if (its.every((it) => r.checks[it.k])) r.etapas[1] = r.etapas[1] || hoje();
@@ -1005,14 +1055,14 @@ ${esc(x.comentario)}</div>`;
       const oc = e.target.closest(".oculto");
       if (oc) { oc.hidden = true; oc.nextElementSibling.hidden = false; return; }
       const r = state.registros.find((x) => x.id === li.dataset.reg);
-      r.checks = r.checks || {};
-      if (r.checks[li.dataset.k]) delete r.checks[li.dataset.k]; else r.checks[li.dataset.k] = true;
+      const ck = checksDe(r);
+      if (ck[li.dataset.k]) delete ck[li.dataset.k]; else ck[li.dataset.k] = true;
       concluirSe(r); marcarDiaEstudado(); save();
       const y = window.scrollY; render(); window.scrollTo(0, y);
     });
     const tudo = document.getElementById("tudo");
     if (tudo) tudo.onclick = () => {
-      principais.forEach((r) => { r.checks = r.checks || {}; itensDe(r).forEach((it) => r.checks[it.k] = true); concluirSe(r); });
+      principais.forEach((r) => { const ck = checksDe(r); itensDe(r).forEach((it) => ck[it.k] = true); concluirSe(r); });
       marcarDiaEstudado(); save(); render();
     };
     $app.querySelectorAll("[data-relembrei]").forEach((b) => b.onclick = (e) => {
@@ -1103,7 +1153,7 @@ ${esc(x.comentario)}</div>`;
       const r = edit || { id: Date.now().toString(36), checks: {}, etapas: {} };
       const mudouTexto = edit && JSON.stringify(edit.secoes) !== JSON.stringify(secoes);
       Object.assign(r, { data: g("data") || hoje(), materia: g("materia"), titulo: g("titulo") || secoes[0].t, secoes, cards: document.getElementById("cards").checked });
-      if (mudouTexto) r.checks = {};
+      if (mudouTexto) { r.checks = {}; delete r.checksHoje; }
       if (!edit) state.registros.push(r);
       gerarCardsDoRegistro(r);
       marcarDiaEstudado(); save();

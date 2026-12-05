@@ -182,10 +182,11 @@ mark { background: var(--accent-soft); color: inherit; padding: 0 .1em; border-r
   border: 2px solid var(--muted); display: grid; place-items: center; font-size: .8rem; font-weight: 700;
 }
 .check.ok .caixa { background: var(--text); border-color: var(--text); color: var(--surface); }
-.check.ok > span:last-child { text-decoration: line-through; color: var(--muted); }
+.check.ok > .caixa + span { text-decoration: line-through; color: var(--muted); }
 .oculto { display: inline-block; padding: 0 .5rem; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: .85rem; }
 .relogio { font-variant-numeric: tabular-nums; font-weight: 600; }
 .relogio.esgotado { color: var(--bad); }
+.relogio.pausado { color: var(--muted, #888); }
 .relembrar { padding: .5rem 0; border-bottom: 1px solid var(--border); }
 .relembrar summary { cursor: pointer; }
 .relembrar.ok summary { color: var(--muted); }
@@ -197,6 +198,24 @@ mark { background: var(--accent-soft); color: inherit; padding: 0 .1em; border-r
 .sem.ok { background: color-mix(in srgb, var(--ok) 18%, var(--surface)); color: var(--ok); font-weight: 600; }
 .sem.perdida { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); color: var(--bad); }
 .sem.atual { outline: 2px solid var(--accent); }
+/* Pré-correção automática: selo ao lado do item + caixinha com a evidência */
+.check > .caixa + span { flex: 1; }
+.selo {
+  flex: none; margin-left: auto; width: 1.6rem; height: 1.6rem; border-radius: 50%; padding: 0;
+  border: 1px solid currentColor; background: transparent; font: inherit; font-size: .8rem; font-weight: 700;
+  display: grid; place-items: center; cursor: pointer; opacity: .85;
+}
+.selo.ok { color: var(--ok); }
+.selo.warn { color: var(--warn); }
+.selo[aria-expanded="true"] { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); }
+.selo-msg {
+  list-style: none; margin: 0 0 .5rem 2rem; padding: .55rem .75rem; border-radius: 8px; font-size: .85rem;
+  border-left: 3px solid var(--ok); background: color-mix(in srgb, var(--ok) 9%, var(--surface));
+}
+.selo-msg.warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
+.selo-msg ul { margin: .25rem 0; padding-left: 1.1rem; }
+.selo-msg div { margin: .2rem 0; }
+.selo-msg em { display: block; color: var(--muted); font-size: .8rem; margin-top: .25rem; }
 .folha {
   min-height: 420px; font-family: Georgia, "Times New Roman", serif; font-size: 1.02rem; line-height: 1.9;
   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(1.9em - 1px), var(--border) calc(1.9em - 1px), var(--border) 1.9em);

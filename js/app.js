@@ -800,6 +800,7 @@ ${esc(x.comentario)}</div>`;
   const ETAPAS = [1, 7, 30]; // revisão completa no dia seguinte; olhada rápida com 7 e 30 dias
   const relogio = {};        // início dos cronômetros desta sessão: { chave: ms }
   const relogioFim = {};     // cronômetros encerrados nesta sessão: { chave: { seg, esgotou } }
+  const relogioPausa = {};   // cronômetros pausados: { chave: ms em que pausou }
   const diasEntre = (a, b) => Math.round((new Date(b + "T12:00") - new Date(a + "T12:00")) / 864e5);
   const dataBR = (d) => d.split("-").reverse().join("/");
   const dataCurta = (d) => d.split("-").reverse().slice(0, 2).join("/");
@@ -875,7 +876,9 @@ ${esc(x.comentario)}</div>`;
 
   // Cronômetro regressivo que sobrevive à troca de tela (enquanto a aba estiver aberta)
   // pararNoFim: em vez de contar o tempo extra, para no 0:00 e chama aoEncerrar.
+  // Pausa: guarda o instante da pausa; ao continuar, empurra o início para frente pelo tempo parado.
   function cronometro(chave, minutos, el, aoTick, { pararNoFim = false, aoEncerrar } = {}) {
+    const agora = () => relogioPausa[chave] || Date.now();
     const mostrarFim = () => {
       const f = relogioFim[chave];
       el.textContent = f.esgotou ? "⏱ Tempo esgotado — revisão encerrada" : `✓ Encerrada em ${mmss(f.seg)}`;
@@ -884,8 +887,8 @@ ${esc(x.comentario)}</div>`;
     const encerrar = (esgotou = false) => {
       const ini = relogio[chave];
       if (!ini) return;
-      relogioFim[chave] = { seg: Math.min(minutos * 60, Math.floor((Date.now() - ini) / 1000)), esgotou };
-      delete relogio[chave];
+      relogioFim[chave] = { seg: Math.min(minutos * 60, Math.floor((agora() - ini) / 1000)), esgotou };
+      delete relogio[chave]; delete relogioPausa[chave];
       clearInterval(window.__timer);
       mostrarFim();
       if (esgotou && navigator.vibrate) navigator.vibrate([300, 150, 300]);
@@ -894,19 +897,33 @@ ${esc(x.comentario)}</div>`;
     const tick = () => {
       const ini = relogio[chave];
       if (!ini) return;
-      const passou = Math.floor((Date.now() - ini) / 1000);
+      const passou = Math.floor((agora() - ini) / 1000);
       const resta = minutos * 60 - passou;
       if (pararNoFim && resta <= 0) return encerrar(true);
-      el.textContent = resta >= 0 ? `⏱ ${mmss(resta)} restantes` : `⏱ tempo esgotado (+${mmss(-resta)})`;
+      const pausado = !!relogioPausa[chave];
+      el.textContent = (pausado ? "⏸ " : "⏱ ") + (resta >= 0 ? `${mmss(resta)} restantes` : `tempo esgotado (+${mmss(-resta)})`) + (pausado ? " — pausado" : "");
+      el.classList.toggle("pausado", pausado);
       el.classList.toggle("esgotado", resta < 0);
       if (aoTick) aoTick(passou / 60);
     };
     clearInterval(window.__timer);
-    if (relogio[chave]) { tick(); window.__timer = setInterval(tick, 1000); }
+    if (relogio[chave]) { tick(); if (!relogioPausa[chave]) window.__timer = setInterval(tick, 1000); }
     else if (relogioFim[chave]) mostrarFim();
-    const iniciar = () => { delete relogioFim[chave]; el.classList.remove("esgotado"); relogio[chave] = Date.now(); tick(); clearInterval(window.__timer); window.__timer = setInterval(tick, 1000); };
+    const iniciar = () => { delete relogioFim[chave]; delete relogioPausa[chave]; el.classList.remove("esgotado"); relogio[chave] = Date.now(); tick(); clearInterval(window.__timer); window.__timer = setInterval(tick, 1000); };
     iniciar.encerrar = () => encerrar(false);
     iniciar.rodando = () => !!relogio[chave];
+    iniciar.pausado = () => !!relogioPausa[chave];
+    iniciar.pausar = () => {
+      if (!relogio[chave] || relogioPausa[chave]) return;
+      relogioPausa[chave] = Date.now();
+      clearInterval(window.__timer); tick();
+    };
+    iniciar.continuar = () => {
+      if (!relogioPausa[chave]) return;
+      relogio[chave] += Date.now() - relogioPausa[chave];
+      delete relogioPausa[chave];
+      tick(); clearInterval(window.__timer); window.__timer = setInterval(tick, 1000);
+    };
     return iniciar;
   }
 
@@ -1007,6 +1024,7 @@ ${esc(x.comentario)}</div>`;
         ${pct === 100 && !antecipada ? `<p class="small" style="margin:.5rem 0 0">Estudou mais hoje? <a href="#/diario">Anote no Diário</a> — vira a revisão de amanhã.</p>` : ""}
         <div class="row" style="margin-top:.8rem">
           <button class="btn sm primary" id="iniciar">▶ Iniciar ${total} min</button>
+          <button class="btn sm" id="pausar" hidden>⏸ Pausar</button>
           <button class="btn sm ok" id="encerrar" hidden title="Terminou antes do tempo? Encerra o cronômetro">■ Encerrar revisão</button>
           <span id="relogio" class="relogio small"></span>
           <span class="spacer"></span>
@@ -1030,10 +1048,11 @@ ${esc(x.comentario)}</div>`;
     if (vazio) return;
     const atualizar = (min) => $app.querySelectorAll(".bloco").forEach((b) =>
       b.classList.toggle("agora", min >= +b.dataset.ini && min < +b.dataset.fim));
-    const btIni = document.getElementById("iniciar"), btFim = document.getElementById("encerrar");
+    const btIni = document.getElementById("iniciar"), btFim = document.getElementById("encerrar"), btPausa = document.getElementById("pausar");
     const botoes = () => {
       const rodando = iniciar.rodando();
-      btIni.hidden = rodando; btFim.hidden = !rodando;
+      btIni.hidden = rodando; btFim.hidden = !rodando; btPausa.hidden = !rodando;
+      btPausa.textContent = iniciar.pausado() ? "▶ Continuar" : "⏸ Pausar";
       btIni.textContent = relogioFim[chaveRel] ? `↻ Recomeçar ${total} min` : `▶ Iniciar ${total} min`;
       if (!rodando) atualizar(-1);
     };
@@ -1042,6 +1061,7 @@ ${esc(x.comentario)}</div>`;
     botoes();
     btIni.onclick = () => { iniciar(); botoes(); };
     btFim.onclick = () => { iniciar.encerrar(); botoes(); };
+    btPausa.onclick = () => { if (iniciar.pausado()) iniciar.continuar(); else iniciar.pausar(); botoes(); };
     document.getElementById("minutos").onchange = (e) => { state.minutosRevisao = +e.target.value; save(); render(); };
 
     const concluirSe = (r) => {
@@ -1188,6 +1208,263 @@ ${esc(x.comentario)}</div>`;
       ["conectivos", "Frases curtas e conectivos claros (portanto, ademais, assim)"]]]
   ];
   const temasDisc = () => [...(window.TEMAS_DISCURSIVA || []), ...state.temasDisc];
+
+  // ───────── Pré-correção automática da discursiva (só regras, sem IA) ─────────
+  // Lê o enunciado e os pontos esperados do tema e procura, na resposta, as referências
+  // (artigos, leis, súmulas, prazos) e as palavras mais específicas de cada ponto.
+  // Só dá indícios: nunca marca nada; quem avalia é ela.
+  const normTxt = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const NUM_EXT = [["cento e oitenta", 180], ["cento e vinte", 120], ["quarenta e cinco", 45], ["noventa", 90], ["sessenta", 60], ["cinquenta", 50], ["quarenta", 40],
+    ["trinta", 30], ["vinte", 20], ["dezenove", 19], ["dezoito", 18], ["dezessete", 17], ["dezesseis", 16], ["quinze", 15], ["quatorze", 14], ["catorze", 14], ["treze", 13],
+    ["doze", 12], ["onze", 11], ["dez", 10], ["nove", 9], ["oito", 8], ["sete", 7], ["seis", 6], ["cinco", 5], ["quatro", 4], ["tres", 3], ["dois", 2], ["duas", 2], ["um", 1], ["uma", 1]];
+  function prepTxt(s) {
+    let n = normTxt(s).replace(/(\d)\.(?=\d{3}\b)/g, "$1").replace(/\bpor cento\b/g, "%");
+    for (const [w, v] of NUM_EXT) n = n.replace(new RegExp(`\\b${w}\\s+(?=(?:dias?|anos?|mes(?:es)?|horas?|%))`, "g"), v + " ");
+    return n;
+  }
+  // referências "duras": art. 523 · Lei 8112 · Súmula 7 · Tema 940 · 15 dias · 10%
+  function refsDe(n) {
+    const r = new Map();
+    for (const m of n.matchAll(/\bart(?:igo)?s?\.?\s*(\d+(?:\s*(?:,|e|a)\s*\d+(?![\d\s]*(?:%|dias?|anos?|mes|horas?)))*)/g))
+      for (const x of m[1].match(/\d+/g)) r.set("art " + x, "art. " + x);
+    for (const m of n.matchAll(/\blei\s*(?:complementar\s*)?(?:n[o°º.]*\s*)?(\d{3,})/g)) r.set("lei " + m[1], "Lei " + m[1]);
+    for (const m of n.matchAll(/\bsumula\s*(?:vinculante\s*)?(?:n[o°º.]*\s*)?(\d+)/g)) r.set("sum " + m[1], "Súmula " + m[1]);
+    for (const m of n.matchAll(/\btema\s*(?:n[o°º.]*\s*)?(\d+)/g)) r.set("tema " + m[1], "Tema " + m[1]);
+    for (const m of n.matchAll(/(\d+)\s*(?:(%)|(dias?|anos?|mes(?:es)?|horas?)\b)/g)) {
+      const u = m[2] ? "%" : { dia: "dias", dias: "dias", ano: "anos", anos: "anos", mes: "meses", meses: "meses", hora: "horas", horas: "horas" }[m[3]];
+      r.set("q " + m[1] + u, m[1] + (u === "%" ? "%" : " " + u));
+    }
+    return r;
+  }
+  // radical grosseiro: tira plural, gênero e terminações verbais/nominais comuns
+  const raiz = (w) => {
+    const r = w.replace(/(mente|coes|cao|oes|ando|endo|indo|aram|eram|iram|ados|idos|adas|idas|ado|ido|ada|ida|am|em|ar|er|ir|s)$/, "").replace(/[aoe]$/, "");
+    return (r.length >= 4 ? r : w).slice(0, 5);
+  };
+  const PARADAS = new Set(("para pelo pela pelos pelas como mais sobre entre quando cada essa esse esta este estas estes isso isto aquele aquela qual quais sera serao pode podem " +
+    "deve devem sendo seja sejam apenas ainda tambem outro outra outros outras mesmo mesma onde desde apos ante contra caso forma modo tanto assim portanto todo toda todos " +
+    "todas possui seus suas dele dela deles delas nesse nessa neste nesta desse dessa deste desta houver havera tera terao fica ficam bem muito pela quanto conforme seguinte " +
+    "explique discorra diferencie indique indicando abordando dando aponte apontando explicando analise esclareca responda disserte descreva comente especificando base exemplos " +
+    "exemplo situacao situacoes possiveis principais trazidas dias anos meses horas tema sumula vinculante inciso paragrafo caput").split(" "));
+  const GENERICAS = new Set(("direito direitos juridico legal lei leis artigo norma normas regra regras hipotese hipoteses previsto prevista termos poder publico publica " +
+    "processo pessoa pessoas parte partes caso casos efeito juiz juizo administracao cabe cabivel").split(" ").map(raiz));
+  // raízes das palavras do texto → palavra como foi escrita (com acento, para mostrar)
+  function raizesDe(s) {
+    const m = new Map();
+    for (const w of String(s || "").toLowerCase().match(/\p{L}{4,}/gu) || []) {
+      const n = normTxt(w);
+      if (n.length < 4) continue;
+      const r = raiz(n);
+      if (!PARADAS.has(n) && !m.has(r)) m.set(r, w);
+    }
+    return m;
+  }
+  const CONCLUSAO = /\b(portanto|diante do exposto|ante o exposto|pelo exposto|por todo o exposto|conclui-se|concluindo|em conclusao|em suma|em sintese|assim sendo|dessa forma|desse modo|logo|por fim|destarte)\b/;
+  const CONECTIVOS = ["portanto", "assim", "ademais", "alem disso", "dessa forma", "desse modo", "contudo", "entretanto", "todavia", "no entanto", "logo", "por conseguinte",
+    "outrossim", "nesse sentido", "diante do exposto", "com efeito", "ou seja", "isto e", "por fim", "inicialmente", "consoante", "haja vista", "porquanto", "uma vez que",
+    "visto que", "ja que", "por outro lado", "em suma", "em sintese", "por sua vez", "nesse contexto", "alias", "destarte", "dessarte", "ainda que", "embora"];
+  const palavraRe = (w) => new RegExp(`(?<![\\p{L}\\d])(?:${w})(?![\\p{L}\\d])`, "iu");
+  const INFORMAL = ["eu", "acho", "acredito", "na minha opinião", "pra", "né", "vc", "você", "tá", "a gente", "etc\\.?", "meio que", "daí"];
+  const ERROS_COMUNS = [["excess[ãa]o|excess[õo]es", "exceção"], ["previl[ée]gio", "privilégio"], ["impecilho", "empecilho"], ["beneficiente", "beneficente"],
+    ["seje", "seja"], ["esteje", "esteja"], ["menas", "menos"], ["concerteza", "com certeza"], ["derrepente", "de repente"], ["houveram", "houve (haver = existir não vai ao plural)"],
+    ["à partir", "a partir"], ["à respeito", "a respeito"], ["à prazo", "a prazo"], ["à nível", "a nível"], ["a nível de", "“quanto a” ou “em relação a”"],
+    ["ao meu ver", "a meu ver"], ["sobre o ponto de vista", "sob o ponto de vista"], ["afim de", "a fim de"], ["porisso", "por isso"], ["entre eu", "entre mim"],
+    ["possue", "possui"], ["rúbrica", "rubrica"], ["gratuíto", "gratuito"], ["interviu", "interveio"]];
+  const linhasDe = (p) => Math.max(1, Math.ceil(p.length / 70));
+  const ordinal = (i) => `${i + 1}º parágrafo`;
+  const listaE = (xs) => xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " e " + xs[xs.length - 1];
+  const aspas = (xs) => listaE(xs.map((x) => `“${x}”`));
+
+  // Pontos do espelho colado (tema livre): uma frase com conteúdo = um ponto.
+  const pontosDoEspelho = (esp) => String(esp || "").replace(/\b(arts?|incs?|al|n|p|cf)\.\s/gi, "$1§§ ")
+    .split(/(?<=[.;!?])\s+|\n+/).map((s) => s.replace(/§§/g, ".").replace(/^[-•*\d.)\s]+/, "").trim()).filter((s) => s.length >= 25);
+
+  function quesitosDe(enun) {
+    const partes = String(enun || "").split(/\(\s*([a-h])\s*\)/i);
+    if (partes.length > 3) {
+      const qs = [];
+      for (let i = 1; i < partes.length; i += 2) qs.push({ rot: `(${partes[i].toLowerCase()})`, t: partes[i + 1].replace(/[;.]?\s*(e\s*)?$/, "").trim() });
+      return qs;
+    }
+    const pedido = String(enun || "").split(/(?<=[.?!])\s+/).filter((s) => /\b(explique|discorra|diferencie|indique|aponte|analise|esclare[çc]a|responda|disserte|descreva|comente)\b/i.test(s)).join(" ");
+    const qs = pedido.split(/,\s*(?:e\s+)?(?=indicando|dando|abordando|explicando|apontando|esclarecendo|especificando)|;\s*/i).map((t) => t.trim()).filter((t) => t.length > 10);
+    return qs.length > 1 ? qs.map((t, i) => ({ rot: `${i + 1}º pedido`, t })) : [];
+  }
+
+  function preCorrigir(d) {
+    const texto = String(d.texto || "").trim();
+    const res = { pontos: {}, ck: {} };
+    if (!texto) return res;
+    const paras = texto.split(/\n+/).map((t) => t.trim()).filter(Boolean).map((t) => {
+      const n = prepTxt(t);
+      return { t, n, refs: refsDe(n), raizes: raizesDe(t), linhas: linhasDe(t) };
+    });
+    const refsTodas = new Map(paras.flatMap((p) => [...p.refs]));
+    const raizesTodas = new Map(paras.flatMap((p) => [...p.raizes]).reverse());
+    const enunRaizes = raizesDe(d.enunciado);
+    const doEspelho = !d.pontos.length;
+    const pontos = doEspelho ? pontosDoEspelho(d.espelho) : d.pontos;
+
+    // peso de cada palavra: rara no banco de temas = específica = pesa mais
+    const corpus = [...temasDisc().flatMap((t) => t.pontos || []), ...pontos].map((p) => raizesDe(p));
+    const df = new Map();
+    corpus.forEach((m) => m.forEach((_, r) => df.set(r, (df.get(r) || 0) + 1)));
+    const peso = (r) => {
+      let w = Math.log(1 + corpus.length / (df.get(r) || 1));
+      if (GENERICAS.has(r)) w *= 0.3;
+      if (enunRaizes.has(r)) w *= 0.35; // copiar o enunciado não vale
+      return w;
+    };
+    const especificas = new Set(); // palavras dos pontos que não vêm do enunciado
+    const artsEsperados = new Map();
+
+    pontos.forEach((p, i) => {
+      const n = prepTxt(p), ancoras = refsDe(n);
+      const termos = [...raizesDe(p)].map(([r, w]) => ({ r, w, peso: peso(r) }));
+      ancoras.forEach((lab, k) => { if (k.startsWith("art ")) artsEsperados.set(k, lab); });
+      termos.forEach((x) => { if (!enunRaizes.has(x.r) && !GENERICAS.has(x.r)) especificas.add(x.r); });
+      const achados = termos.filter((x) => raizesTodas.has(x.r));
+      const ancOk = [...ancoras.keys()].filter((k) => refsTodas.has(k));
+      // cada referência (artigo, prazo…) pesa como a palavra mais rara
+      const pAnc = Math.log(1 + corpus.length);
+      const total = termos.reduce((s, x) => s + x.peso, 0) + ancoras.size * pAnc;
+      const cob = total ? (achados.reduce((s, x) => s + x.peso, 0) + ancOk.length * pAnc) / total : 1;
+      const ancFaltam = [...ancoras].filter(([k]) => !refsTodas.has(k)).map(([, l]) => l);
+      const ok = !ancFaltam.length && cob >= (ancoras.size ? 0.5 : 0.6) && (ancoras.size > 0 || termos.length >= 2);
+      const chave = doEspelho ? "e" + i : String(i);
+      if (ok) {
+        // parágrafo com mais evidência
+        let melhor = 0, nota = -1;
+        paras.forEach((pa, j) => {
+          const s = ancOk.filter((k) => pa.refs.has(k)).length * 2 + achados.filter((x) => pa.raizes.has(x.r)).reduce((a, x) => a + x.peso, 0);
+          if (s > nota) { nota = s; melhor = j; }
+        });
+        const vistos = [...ancOk.map((k) => refsTodas.get(k)), ...achados.sort((a, b) => b.peso - a.peso).slice(0, 3).map((x) => raizesTodas.get(x.r))].slice(0, 4);
+        res.pontos[chave] = { tipo: "ok", evid: `Encontrei ${aspas(vistos)}${paras.length > 1 ? ` no ${ordinal(melhor)}` : ""}.` };
+      } else {
+        const faltam = [...ancFaltam, ...termos.filter((x) => !raizesTodas.has(x.r)).sort((a, b) => b.peso - a.peso).slice(0, 3).map((x) => x.w)].slice(0, 4);
+        res.pontos[chave] = { tipo: "nao", evid: faltam.length ? `Procurei ${aspas(faltam)}.` : "Encontrei poucas palavras deste ponto." };
+      }
+    });
+
+    const ck = res.ck, ult = paras.length - 1;
+    // Estrutura
+    const p0 = paras[0];
+    const introResp = !pontos.length || [...p0.raizes.keys()].some((r) => especificas.has(r)) || [...p0.refs.keys()].some((k) => refsTodas.has(k) && pontos.some((p) => refsDe(prepTxt(p)).has(k)));
+    if (p0.linhas > 5 && paras.length > 1) ck.intro = { tipo: "alerta", itens: [`Introdução com ≈ ${p0.linhas} linhas (ideal 2–4).`] };
+    else if (paras.length > 1 && introResp) ck.intro = { tipo: "ok", evid: pontos.length ? `A introdução (≈ ${p0.linhas} linha${p0.linhas > 1 ? "s" : ""}) já traz termos da resposta esperada.` : `Introdução com ≈ ${p0.linhas} linha${p0.linhas > 1 ? "s" : ""}; confira se ela já dá a resposta.` };
+    else ck.intro = { tipo: "nao", evid: paras.length < 2 ? "Não encontrei uma introdução separada do resto do texto." : "Procurei, na introdução, termos da resposta esperada." };
+
+    const avisosPar = [];
+    if (paras.length < 3) avisosPar.push(`Só ${paras.length} parágrafo${paras.length > 1 ? "s" : ""} — separe introdução, fundamentação e conclusão.`);
+    paras.forEach((pa, j) => { if (pa.linhas > 12) avisosPar.push(`O ${ordinal(j)} tem ≈ ${pa.linhas} linhas — vale dividir.`); });
+    ck.paragrafos = avisosPar.length ? { tipo: "alerta", itens: avisosPar } : { tipo: "ok", evid: `${paras.length} parágrafos, o maior com ≈ ${Math.max(...paras.map((p) => p.linhas))} linha(s).` };
+
+    if (paras.length < 2) ck.conclusao = { tipo: "nao", evid: "Não encontrei um parágrafo de conclusão separado." };
+    else {
+      const antes = new Set(paras.slice(0, ult).flatMap((p) => [...p.refs.keys()]));
+      const novos = [...paras[ult].refs].filter(([k]) => k.startsWith("art ") && !antes.has(k)).map(([, l]) => l);
+      const marca = paras[ult].n.match(CONCLUSAO);
+      if (novos.length) ck.conclusao = { tipo: "alerta", itens: [`A conclusão cita ${listaE(novos)}, que não apareceu antes — argumento novo?`] };
+      else if (marca) ck.conclusao = { tipo: "ok", evid: `O último parágrafo fecha com “${paras[ult].t.slice(marca.index, marca.index + marca[0].length)}” e não traz artigo novo.` };
+      else ck.conclusao = { tipo: "nao", evid: "Procurei no último parágrafo uma expressão de fechamento (“Portanto”, “Diante do exposto”…)." };
+    }
+
+    const qs = quesitosDe(d.enunciado);
+    if (qs.length) {
+      const temSubst = (pa) => pa.refs.size > 0 || [...pa.raizes.keys()].some((r) => especificas.has(r)) || (!pontos.length && pa.linhas >= 2);
+      // quesito com palavras demais genéricas ("cabimento", "quem pode ser parte") não dá para avaliar: fica de fora
+      const avaliaveis = [];
+      const onde = qs.map((qq) => {
+        const termos = [...raizesDe(qq.t)].map(([r]) => ({ r, w: GENERICAS.has(r) ? 0.3 : 1 }));
+        const total = termos.reduce((s, x) => s + x.w, 0);
+        if (total < 1.5) return null;
+        avaliaveis.push(qq);
+        const cob = (ms) => termos.filter((x) => ms.has(x.r)).reduce((s, x) => s + x.w, 0) / total;
+        let melhor = -1, mc = 0;
+        paras.forEach((pa, j) => { const c = temSubst(pa) ? cob(pa.raizes) : 0; if (c > mc) { mc = c; melhor = j; } });
+        return mc >= 0.5 || (melhor >= 0 && cob(raizesTodas) >= 0.6) ? melhor : -1;
+      });
+      const usados = qs.map((q, i) => [q, onde[i]]).filter(([, v]) => v !== null);
+      const faltam = usados.filter(([, v]) => v < 0).map(([q]) => q.rot);
+      const pos = usados.map(([, v]) => v);
+      const foraOrdem = pos.some((v, i) => v >= 0 && pos.slice(0, i).some((u) => u > v));
+      const semAval = qs.filter((_, i) => onde[i] === null).map((x) => x.rot);
+      const obs = semAval.length ? ` Não consegui avaliar ${listaE(semAval)} — confira você.` : "";
+      if (!usados.length) { /* nada avaliável: sem selo */ }
+      else if (faltam.length) ck.quesitos = { tipo: "nao", evid: `Faltou resposta clara para ${listaE(faltam)}.${obs}` };
+      else if (foraOrdem) ck.quesitos = { tipo: "alerta", itens: ["Os quesitos aparecem fora da ordem do enunciado." + obs] };
+      else ck.quesitos = { tipo: "ok", evid: `Encontrei ${listaE(usados.map(([q, v]) => `${q.rot} no ${ordinal(v)}`))}.${obs}` };
+    }
+
+    // Fundamentação
+    const citados = [...refsTodas].filter(([k]) => !k.startsWith("q ")).map(([, l]) => l);
+    const artsCit = [...refsTodas.keys()].filter((k) => k.startsWith("art "));
+    if (!citados.length) ck.artigos = { tipo: "nao", evid: "Não encontrei citação de artigo, lei ou súmula." };
+    else if (!artsEsperados.size) ck.artigos = { tipo: "ok", evid: `Você citou ${listaE(citados.slice(0, 6))}. Confira se são os dispositivos certos.` };
+    else {
+      const hits = [...artsEsperados.keys()].filter((k) => artsCit.includes(k));
+      const falt = [...artsEsperados].filter(([k]) => !artsCit.includes(k)).map(([, l]) => l);
+      ck.artigos = hits.length >= Math.ceil(artsEsperados.size / 2)
+        ? { tipo: "ok", evid: `Você citou ${listaE(citados.slice(0, 6))}.${falt.length ? ` Dos esperados, não encontrei ${listaE(falt)}.` : ""}` }
+        : { tipo: "nao", evid: `Procurei ${listaE([...artsEsperados.values()])}; encontrei ${artsCit.length ? listaE(artsCit.map((k) => "art. " + k.slice(4))) : "nenhum deles"}.` };
+    }
+    const reJuris = /\b(sumula(?:\s+vinculante)?\s*(?:n[o°º.]*\s*)?\d+|stf|stj|tema\s*\d+|jurisprudencia|repercussao geral|recursos? repetitivos?|adi|adpf|supremo tribunal federal|superior tribunal de justica)\b/;
+    const juris = paras.map((p) => p.n.match(reJuris)).find(Boolean);
+    const jurisEsperada = pontos.some((p) => reJuris.test(prepTxt(p)));
+    if (juris) ck.juris = { tipo: "ok", evid: `Encontrei “${juris[0].toUpperCase().startsWith("ST") || juris[0].startsWith("ad") ? juris[0].toUpperCase() : juris[0]}”.` };
+    else if (jurisEsperada) ck.juris = { tipo: "nao", evid: "Os pontos esperados citam súmula ou tribunal, e não encontrei nenhum no texto." };
+
+    // Escrita
+    const lim = +d.linhas || 30, nLin = paras.reduce((s, p) => s + p.linhas, 0);
+    ck.linhas = nLin > lim ? { tipo: "alerta", itens: [`≈ ${nLin} linhas para um limite de ${lim}.`] } : { tipo: "ok", evid: `≈ ${nLin} de ${lim} linhas.` };
+
+    const achar = (lista) => {
+      const out = [];
+      paras.forEach((pa, j) => lista.forEach(([re, dica]) => {
+        const m = pa.t.match(palavraRe(re));
+        if (m) out.push(`“${m[0]}” (${ordinal(j)})${dica ? ` → ${dica}` : ""}`);
+      }));
+      return out;
+    };
+    const inf = achar(INFORMAL.map((w) => [w, ""]));
+    ck.formal = inf.length ? { tipo: "alerta", itens: inf.slice(0, 6) } : { tipo: "ok", evid: "Não encontrei 1ª pessoa nem expressões informais." };
+    const err = achar(ERROS_COMUNS);
+    if (err.length) ck.gramatica = { tipo: "alerta", itens: err.slice(0, 6) };
+
+    const frases = paras.flatMap((pa, j) => pa.n.replace(/\b(arts?|incs?|al|n|p|pp|ex|cf|fls?|sr|sra|dr|dra|min|des)\./g, "$1")
+      .split(/[.!?]+(?:\s|$)/).map((s) => ({ j, nP: (s.match(/\S+/g) || []).length })));
+    const longas = frases.filter((f) => f.nP > 40);
+    const conUsados = CONECTIVOS.filter((c) => paras.some((pa) => new RegExp(`\\b${c}\\b`).test(pa.n)));
+    const avisosEsc = [];
+    longas.slice(0, 3).forEach((f) => avisosEsc.push(`Frase com ${f.nP} palavras (${ordinal(f.j)}).`));
+    if (conUsados.length < 2 && paras.length > 1) avisosEsc.push(`Poucos conectivos${conUsados.length ? ` (só “${conUsados[0]}”)` : ""} — use “ademais”, “portanto”, “contudo”…`);
+    ck.conectivos = avisosEsc.length ? { tipo: "alerta", itens: avisosEsc }
+      : { tipo: "ok", evid: `Usou ${aspas(conUsados.slice(0, 5))}; a frase mais longa tem ${Math.max(...frases.map((f) => f.nP))} palavras.` };
+    return res;
+  }
+
+  // Selo ao lado do item: ✓ indício de que atendeu · ⚠ pontos a revisar · ? ela marcou e o app não encontrou
+  const AVISO_AUTO = "Esta análise é automática e não substitui a sua avaliação.";
+  function seloDe(r, marcado) {
+    if (!r) return null;
+    if (r.tipo === "ok") return { cls: "ok", ico: "✓", tit: "Parabéns, parece que você está no caminho de atender este critério.", linhas: [r.evid], rod: AVISO_AUTO };
+    if (r.tipo === "alerta") return { cls: "warn", ico: "⚠", tit: "Encontrei pontos para revisar:", linhas: r.itens, rod: AVISO_AUTO };
+    if (r.tipo === "nao" && marcado) return { cls: "warn", ico: "?", tit: "Não encontrei este critério no texto.", linhas: [r.evid], rod: "Vale reler o trecho; se estiver certo, mantenha sua marcação." };
+    return null;
+  }
+  const seloAberto = new Set();
+  function seloHtml(id, r, marcado) {
+    const s = seloDe(r, marcado);
+    if (!s) return { botao: "", caixa: "" };
+    const aberto = seloAberto.has(id);
+    return {
+      botao: `<button type="button" class="selo ${s.cls}" data-selo="${esc(id)}" aria-expanded="${aberto}" title="${esc([s.tit, ...s.linhas, s.rod].join("\n"))}">${s.ico}</button>`,
+      caixa: `<li class="selo-msg ${s.cls}" ${aberto ? "" : "hidden"} data-selo-msg="${esc(id)}"><strong>${s.ico} ${esc(s.tit)}</strong>
+        ${s.linhas.length > 1 ? `<ul>${s.linhas.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : `<div>${esc(s.linhas[0])}</div>`}
+        <em>${esc(s.rod)}</em></li>`,
+    };
+  }
   function semanasDisc() {
     if (!state.discInicio) { state.discInicio = segundaDe(hoje()); save(); }
     const fim = segundaDe(DATA_PROVA), sems = [];
@@ -1284,6 +1561,12 @@ ${esc(x.comentario)}</div>`;
     const livre = !d.temaId;
     const corrigindo = d.status !== "escrevendo";
     const ultimaDica = [...corrigidas()].reverse().find((x) => x.id !== d.id && x.proxima);
+    const pre = corrigindo ? preCorrigir(d) : { pontos: {}, ck: {} };
+    const pontosCorr = d.pontos.length ? d.pontos.map((p, i) => [String(i), p]) : pontosDoEspelho(d.espelho).map((p, i) => ["e" + i, p]);
+    const itemCorr = (attr, k, nome, marcado, r) => {
+      const s = seloHtml(`${d.id}:${attr}:${k}`, r, marcado);
+      return `<li class="check ${marcado ? "ok" : ""}" ${attr}="${esc(k)}"><span class="caixa">${marcado ? "✓" : ""}</span><span>${esc(nome)}</span>${s.botao}</li>${s.caixa}`;
+    };
 
     $app.innerHTML = `
       <a href="#/discursiva" class="small">← Discursiva</a>
@@ -1296,7 +1579,8 @@ ${esc(x.comentario)}</div>`;
         <div class="row small muted">
           <span>Limite: <input id="eLin" type="number" min="5" max="90" value="${esc(d.linhas)}" style="width:4.5rem" ${corrigindo ? "disabled" : ""}> linhas</span>
           ${corrigindo ? "" : `<span>Tempo: <select id="eMin">${[30, 45, 60, 90].map((n) => `<option ${n === d.minutos ? "selected" : ""}>${n}</option>`).join("")}</select> min</span>
-          <button class="btn sm primary" id="iniciar">▶ Iniciar cronômetro</button>`}
+          <button class="btn sm primary" id="iniciar">▶ Iniciar cronômetro</button>
+          <button class="btn sm" id="pausar" hidden>⏸ Pausar</button>`}
           <span id="relogio" class="relogio"></span>
         </div>
       </div>
@@ -1318,11 +1602,14 @@ ${esc(x.comentario)}</div>`;
       <div class="card">
         <h2>Correção</h2>
         <p class="small muted">Abra a lei seca e confira cada artigo citado. Marque só o que realmente está certo.</p>
-        ${d.pontos.length ? `<h3>Pontos esperados</h3><ul class="checklist">${d.pontos.map((p, i) => `<li class="check ${d.pontosOk[i] ? "ok" : ""}" data-ponto="${i}"><span class="caixa">${d.pontosOk[i] ? "✓" : ""}</span><span>${esc(p)}</span></li>`).join("")}</ul>` : ""}
+        ${pontosCorr.length ? `<h3>${d.pontos.length ? "Pontos esperados" : "Pontos do espelho"}</h3>
+          ${d.pontos.length ? "" : `<p class="small muted" style="margin:0">Gerados a partir do espelho que você colou.</p>`}
+          <ul class="checklist">${pontosCorr.map(([k, p]) => itemCorr("data-ponto", k, p, d.pontosOk[k], pre.pontos[k])).join("")}</ul>` : ""}
         <label for="espelho">Espelho / gabarito oficial (cole depois de escrever, opcional)</label>
         <textarea id="espelho" style="min-height:80px">${esc(d.espelho || "")}</textarea>
         ${CHECK_DISC.map(([grupo, its]) => `<h3 style="margin-top:1rem">${grupo}</h3><ul class="checklist">${its.map(([k, nome]) =>
-          `<li class="check ${d.checks[k] ? "ok" : ""}" data-ck="${k}"><span class="caixa">${d.checks[k] ? "✓" : ""}</span><span>${esc(nome)}</span></li>`).join("")}</ul>`).join("")}
+          itemCorr("data-ck", k, nome, d.checks[k], pre.ck[k])).join("")}</ul>`).join("")}
+        <p class="small muted" style="margin:.8rem 0 0">✓ ⚠ ? ao lado dos itens: análise automática do texto. Toque para ver o que o app encontrou — quem marca é você.</p>
         <label for="fFund">Falhas de fundamentação</label><textarea id="fFund" style="min-height:60px" placeholder="Ex.: citei art. 523 mas o prazo da impugnação é do art. 525">${esc(d.falhas.fund)}</textarea>
         <label for="fOrg">Falhas de organização</label><textarea id="fOrg" style="min-height:60px">${esc(d.falhas.org)}</textarea>
         <label for="fEsc">Falhas de escrita</label><textarea id="fEsc" style="min-height:60px">${esc(d.falhas.esc)}</textarea>
@@ -1358,13 +1645,31 @@ ${esc(x.comentario)}</div>`;
     if (!corrigindo) {
       $("texto").oninput = () => { contar(); guardar(); };
       ["eLin", "eMin", "eTit", "eEnun"].forEach((id) => { if ($(id)) $(id).onchange = () => { guardar(); contar(); }; });
-      if (d.inicio && !relogio["disc:" + d.id]) relogio["disc:" + d.id] = d.inicio;
-      const iniciar = cronometro("disc:" + d.id, d.minutos, $("relogio"));
-      $("iniciar").onclick = () => { guardar(); d.inicio = Date.now(); save(); iniciar(); };
+      const k = "disc:" + d.id;
+      if (d.inicio && !relogio[k]) { relogio[k] = d.inicio; if (d.pausa) relogioPausa[k] = d.pausa; }
+      const iniciar = cronometro(k, d.minutos, $("relogio"));
+      const botoes = () => {
+        const rodando = iniciar.rodando();
+        $("iniciar").textContent = rodando ? "↻ Recomeçar" : "▶ Iniciar cronômetro";
+        $("iniciar").classList.toggle("primary", !rodando);
+        $("pausar").hidden = !rodando;
+        $("pausar").textContent = iniciar.pausado() ? "▶ Continuar" : "⏸ Pausar";
+        $("pausar").classList.toggle("primary", iniciar.pausado());
+      };
+      botoes();
+      $("iniciar").onclick = () => {
+        if (iniciar.rodando() && !confirm("Recomeçar o cronômetro do zero?")) return;
+        guardar(); iniciar(); d.inicio = relogio[k]; delete d.pausa; save(); botoes();
+      };
+      $("pausar").onclick = () => {
+        if (iniciar.pausado()) { iniciar.continuar(); d.inicio = relogio[k]; delete d.pausa; }
+        else { iniciar.pausar(); d.pausa = relogioPausa[k]; }
+        save(); botoes();
+      };
       $("terminei").onclick = () => {
         guardar();
         if (!d.texto.trim()) return alert("Escreva a resposta antes de corrigir.");
-        if (relogio["disc:" + d.id]) d.tempoUsado = Math.round((Date.now() - relogio["disc:" + d.id]) / 60000);
+        if (relogio[k]) d.tempoUsado = Math.round(((relogioPausa[k] || Date.now()) - relogio[k]) / 60000);
         d.status = "escrita"; save(); render();
       };
     } else {
@@ -1374,6 +1679,14 @@ ${esc(x.comentario)}</div>`;
         Object.assign(d.falhas, { fund: $("fFund").value, org: $("fOrg").value, esc: $("fEsc").value });
         Object.assign(d, { leis: $("leis").value, nota: $("nota").value, proxima: $("proxima").value, espelho: $("espelho").value });
       };
+      $app.querySelectorAll("[data-selo]").forEach((b) => b.onclick = (e) => {
+        e.stopPropagation();
+        const id = b.dataset.selo, aberto = !seloAberto.has(id);
+        if (aberto) seloAberto.add(id); else seloAberto.delete(id);
+        b.setAttribute("aria-expanded", aberto);
+        $app.querySelector(`[data-selo-msg="${CSS.escape(id)}"]`).hidden = !aberto;
+      });
+      $("espelho").onchange = () => { lerCampos(); save(); if (!d.pontos.length) { const y = window.scrollY; render(); window.scrollTo(0, y); } };
       $app.querySelectorAll("[data-ck],[data-ponto]").forEach((li) => li.onclick = () => {
         lerCampos();
         const [obj, k] = li.dataset.ck ? [d.checks, li.dataset.ck] : [d.pontosOk, li.dataset.ponto];

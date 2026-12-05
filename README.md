@@ -7,7 +7,7 @@ Site de estudos estático (HTML/CSS/JS puro, sem build) para o concurso de Anali
 - **Leis (lei seca)**: leitura diária em trechos curtos, com progresso, “mais cobrados”, estrelas e busca.
 - **Importar lei**: cole o texto do Planalto e o site separa artigo por artigo.
 - **Revisão diária (TRF3)**: anote no *Diário* os pontos principais de cada matéria estudada; no dia seguinte eles viram um checklist de revisão de 40 min dividido em blocos de tempo (com cronômetro e modo teste), e voltam como olhada rápida com 7 e 30 dias. Itens “pergunta: resposta” viram flashcards.
-- **Discursiva semanal**: 1 treino por semana até 31/01/2027, com banco de temas (`data/discursivas.js`), cronômetro, contador de linhas, roteiro introdução/fundamentação/conclusão, autocorreção e histórico de falhas.
+- **Discursiva semanal**: 1 treino por semana até 31/01/2027, com banco de temas (`data/discursivas.js`), cronômetro, contador de linhas, roteiro introdução/fundamentação/conclusão, autocorreção e histórico de falhas. Na correção, uma **pré-correção automática** (regras em JS, sem IA) põe ao lado de cada item um selo — ✓ indício de que atendeu, ⚠ pontos a revisar, ? ela marcou e o app não encontrou — com a evidência ao tocar; nunca marca nada sozinha. Usa o enunciado e os `pontos` do tema (ou as frases do espelho colado, no tema livre).
 - **Meus cards** + backup (exportar/importar JSON).
 
 O progresso fica no `localStorage` do navegador. Use o backup para trocar de aparelho.

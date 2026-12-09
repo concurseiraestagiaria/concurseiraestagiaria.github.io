@@ -130,6 +130,7 @@ ${esc(x.comentario)}</div>`;
     return { parts: path.split("/").filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(qs || "") };
   }
   function render() {
+    grifoCtx = null; esconderBarraGrifo();
     const { parts, q } = parseHash();
     const rota = parts[0] || "inicio";
     document.querySelectorAll("[data-nav]").forEach((a) => {
@@ -585,12 +586,8 @@ ${esc(x.comentario)}</div>`;
     const busca = (q.get("busca") || "").trim();
     const custom = state.customLeis.some((l) => l.id === lei.id);
 
-    const realce = (txt) => {
-      const t = esc(txt);
-      if (!busca) return t;
-      const re = new RegExp(esc(busca).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-      return t.replace(re, (m) => `<mark>${m}</mark>`);
-    };
+    if (!ls.grifos) ls.grifos = {};
+    grifoCtx = { lei, ls, busca };
     const itemHtml = (d, comCheck) => `
       <div class="dispositivo ${ls.lidos[d.id] ? "lido" : ""}" id="d-${esc(d.id)}">
         <div class="row">
@@ -602,7 +599,7 @@ ${esc(x.comentario)}</div>`;
           <button class="star" data-star="${esc(d.id)}" title="Marcar para revisar">${ls.estrelas[d.id] ? "⭐" : "☆"}</button>
         </div>
         ${d.secao ? `<div class="small muted">${esc(d.secao)}</div>` : ""}
-        <div class="txt">${realce(d.texto)}</div>
+        <div class="txt" data-d="${esc(d.id)}">${textoGrifadoHtml(d.texto, ls.grifos[d.id], busca)}</div>
         ${comCheck ? `<div class="tools"><button class="btn sm" data-toggle="${esc(d.id)}">${ls.lidos[d.id] ? "Desmarcar lido" : "Marcar como lido"}</button></div>` : ""}
       </div>`;
 
@@ -622,6 +619,18 @@ ${esc(x.comentario)}</div>`;
         corpo = `<div class="card">${pendentes.map((d) => itemHtml(d, false)).join("")}</div>
           <button class="btn primary" id="concluir" style="width:100%">✓ Concluí a leitura de hoje</button>`;
       }
+    } else if (aba === "grifos") {
+      const cor = q.get("cor") || "";
+      const comGrifo = lei.dispositivos.filter((d) => (ls.grifos[d.id] || []).length);
+      const conta = (c) => comGrifo.filter((d) => ls.grifos[d.id].some((g) => g.c === c)).length;
+      const lista = cor ? comGrifo.filter((d) => ls.grifos[d.id].some((g) => g.c === cor)) : comGrifo;
+      const filtro = (c, nome, n) => `<a class="btn sm ${cor === c ? "primary" : ""}" href="#/lei/${esc(lei.id)}?aba=grifos${c ? `&cor=${c}` : ""}">${nome} (${n})</a>`;
+      corpo = comGrifo.length ? `<div class="row" style="margin-bottom:1rem">
+          ${filtro("", "Todos", comGrifo.length)}
+          ${CORES_GRIFO.map((c) => filtro(c.id, `<span class="g-dot g-${c.id}"></span>${c.nome}`, conta(c.id))).join("")}
+        </div>
+        <div class="card">${lista.length ? lista.map((d) => itemHtml(d, false)).join("") : `<div class="empty">Nenhum grifo dessa cor.</div>`}</div>`
+        : `<div class="card empty">Nenhum trecho grifado ainda. Na leitura, selecione um pedaço do texto (no celular: toque e segure) e escolha a cor na barra que aparece embaixo.</div>`;
     } else if (aba === "estrelas") {
       const est = lei.dispositivos.filter((d) => ls.estrelas[d.id]);
       corpo = est.length ? `<div class="card">${est.map((d) => itemHtml(d, false)).join("")}</div>`
@@ -659,12 +668,14 @@ ${esc(x.comentario)}</div>`;
       <p class="small muted">${lidos} de ${lei.dispositivos.length} trechos lidos (${pct}%) ${lei.fonte ? `· <a href="${esc(lei.fonte)}" target="_blank" rel="noopener">texto oficial</a>` : ""}</p>
       ${lei.nota ? `<p class="small muted">${esc(lei.nota)}</p>` : ""}
       <div class="row" style="margin-bottom:1rem">
-        ${tab("hoje", "📖 Hoje")}${tab("tudo", "Lei completa")}${tab("quentes", "🔥 Mais cobrados")}${tab("estrelas", "⭐ Marcados")}
+        ${tab("hoje", "📖 Hoje")}${tab("tudo", "Lei completa")}${tab("quentes", "🔥 Mais cobrados")}${tab("estrelas", "⭐ Marcados")}${tab("grifos", "🖍️ Grifados")}
         <span class="spacer"></span>
         <label class="small muted" style="margin:0;font-weight:400">Trechos/dia
           <select id="porDia">${[1, 2, 3, 4, 5, 6, 8, 10, 15].map((n) => `<option ${n === ls.porDia ? "selected" : ""}>${n}</option>`).join("")}</select>
         </label>
       </div>
+      <p class="small muted grifo-dica">🖍️ Marca-texto: selecione um trecho (no celular, toque e segure) e escolha a cor —
+        ${CORES_GRIFO.map((c) => `<span class="grifo g-${c.id}">${c.nome}</span>`).join(" ")}. Toque num grifo para trocar a cor ou apagar.</p>
       ${corpo}
       <div class="row" style="margin-top:1.5rem">
         <button class="btn sm" id="zerar">Zerar progresso desta lei</button>
@@ -703,12 +714,159 @@ ${esc(x.comentario)}</div>`;
       if (ls.estrelas[id]) delete ls.estrelas[id]; else ls.estrelas[id] = true;
       save(); b.textContent = ls.estrelas[id] ? "⭐" : "☆";
     });
+    $app.querySelectorAll(".txt[data-d]").forEach((el) => el.onclick = (e) => {
+      const m = e.target.closest("mark.grifo");
+      const sel = document.getSelection();
+      if (!m || (sel && !sel.isCollapsed)) return;
+      grifoTocado = { dId: el.dataset.d, gi: +m.dataset.gi };
+      mostrarBarraGrifo("toque");
+    });
     $app.querySelectorAll("[data-toggle]").forEach((b) => b.onclick = () => {
       const id = b.dataset.toggle;
       if (ls.lidos[id]) delete ls.lidos[id]; else { ls.lidos[id] = hoje(); marcarDiaEstudado(); }
       save(); render();
     });
   }
+
+  // ───────── Marca-texto da lei seca ─────────
+  // Grifos ficam em state.leis[lei].grifos[dispositivo] = [{ i, f, c }] (posições no texto puro; c = cor).
+  const CORES_GRIFO = [
+    { id: "amarelo", nome: "Importante" },
+    { id: "verde", nome: "Prazo" },
+    { id: "rosa", nome: "Exceção" },
+    { id: "azul", nome: "Competência" },
+  ];
+  let grifoCtx = null, grifoRange = null, grifoTocado = null, grifoTimer = null;
+
+  function textoGrifadoHtml(texto, grifos, busca) {
+    if (!(grifos && grifos.length) && !busca) return esc(texto);
+    const n = texto.length;
+    const cor = new Int32Array(n).fill(-1);
+    (grifos || []).forEach((g, gi) => cor.fill(gi, Math.max(0, g.i), Math.min(n, g.f)));
+    const achou = new Uint8Array(n);
+    if (busca) {
+      const t = texto.toLowerCase(), b = busca.toLowerCase();
+      for (let p = t.indexOf(b); p >= 0; p = t.indexOf(b, p + b.length)) achou.fill(1, p, p + b.length);
+    }
+    let html = "";
+    for (let i = 0; i < n;) {
+      let j = i + 1;
+      while (j < n && cor[j] === cor[i] && achou[j] === achou[i]) j++;
+      let seg = esc(texto.slice(i, j));
+      if (achou[i]) seg = `<mark>${seg}</mark>`;
+      if (cor[i] >= 0) seg = `<mark class="grifo g-${esc(grifos[cor[i]].c)}" data-gi="${cor[i]}">${seg}</mark>`;
+      html += seg; i = j;
+    }
+    return html;
+  }
+  // Põe a cor c em [i, f) por cima do que já havia (c vazio = apagar) e junta pedaços vizinhos da mesma cor.
+  function aplicarGrifo(lista, i, f, c) {
+    const out = [];
+    (lista || []).forEach((g) => {
+      if (g.f <= i || g.i >= f) { out.push(g); return; }
+      if (g.i < i) out.push({ i: g.i, f: i, c: g.c });
+      if (g.f > f) out.push({ i: f, f: g.f, c: g.c });
+    });
+    if (c) out.push({ i, f, c });
+    out.sort((a, b) => a.i - b.i);
+    const junt = [];
+    out.forEach((g) => {
+      const u = junt[junt.length - 1];
+      if (u && u.c === g.c && u.f >= g.i) u.f = Math.max(u.f, g.f); else junt.push({ ...g });
+    });
+    return junt;
+  }
+  // Ajusta a seleção para palavras inteiras, sem espaços nas pontas (como passar o marca-texto no papel).
+  function ajustarPalavras(texto, i, f) {
+    const letra = (ch) => /[\p{L}\p{N}º°ª§%]/u.test(ch || "");
+    while (i > 0 && letra(texto[i - 1]) && letra(texto[i])) i--;
+    while (f < texto.length && letra(texto[f]) && letra(texto[f - 1])) f++;
+    while (i < f && /\s/.test(texto[i])) i++;
+    while (f > i && /\s/.test(texto[f - 1])) f--;
+    return [i, f];
+  }
+  const txtDe = (node) => (node.nodeType === 1 ? node : node.parentElement)?.closest(".txt[data-d]");
+  function posicaoEm(el, node, off) {
+    const r = document.createRange();
+    r.selectNodeContents(el); r.setEnd(node, off);
+    return r.toString().length;
+  }
+  function redesenharTxt(dId) {
+    const el = $app.querySelector(`.txt[data-d="${CSS.escape(dId)}"]`);
+    const d = grifoCtx.lei.dispositivos.find((x) => x.id === dId);
+    if (el && d) el.innerHTML = textoGrifadoHtml(d.texto, grifoCtx.ls.grifos[dId], grifoCtx.busca);
+  }
+  function salvarGrifos(dId, lista) {
+    const gr = grifoCtx.ls.grifos;
+    if (lista.length) gr[dId] = lista; else delete gr[dId];
+    redesenharTxt(dId);
+  }
+  function grifar(c) {
+    if (!grifoCtx) return;
+    if (grifoTocado) {
+      const { dId, gi } = grifoTocado;
+      const g = (grifoCtx.ls.grifos[dId] || [])[gi];
+      if (g) salvarGrifos(dId, aplicarGrifo(grifoCtx.ls.grifos[dId], g.i, g.f, c));
+    } else if (grifoRange) {
+      const r = grifoRange;
+      $app.querySelectorAll(".txt[data-d]").forEach((el) => {
+        if (!r.intersectsNode(el)) return;
+        const d = grifoCtx.lei.dispositivos.find((x) => x.id === el.dataset.d);
+        if (!d) return;
+        let i = el.contains(r.startContainer) ? posicaoEm(el, r.startContainer, r.startOffset) : 0;
+        let f = el.contains(r.endContainer) ? posicaoEm(el, r.endContainer, r.endOffset) : d.texto.length;
+        [i, f] = ajustarPalavras(d.texto, i, f);
+        if (f > i) salvarGrifos(d.id, aplicarGrifo(grifoCtx.ls.grifos[d.id], i, f, c));
+      });
+    }
+    save();
+    try { document.getSelection().removeAllRanges(); } catch (e) { /* segue */ }
+    esconderBarraGrifo();
+  }
+  function barraGrifo() {
+    let bar = document.getElementById("grifoBar");
+    if (bar) return bar;
+    bar = document.createElement("div");
+    bar.id = "grifoBar"; bar.className = "grifo-bar"; bar.hidden = true;
+    bar.innerHTML = `<span class="small muted" id="grifoMsg"></span>
+      <div class="grifo-cores">
+        ${CORES_GRIFO.map((c) => `<button type="button" class="btn sm grifo-btn g-${c.id}" data-cor="${c.id}">${c.nome}</button>`).join("")}
+        <button type="button" class="btn sm" data-cor="">🧽 Apagar</button>
+        <button type="button" class="btn sm" data-fechar aria-label="Fechar">✕</button>
+      </div>`;
+    // age no pointerdown para não perder a seleção do texto antes do clique
+    bar.addEventListener("pointerdown", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      e.preventDefault();
+      if (b.hasAttribute("data-fechar")) { grifoTocado = null; esconderBarraGrifo(); return; }
+      grifar(b.dataset.cor);
+    });
+    document.body.appendChild(bar);
+    return bar;
+  }
+  function mostrarBarraGrifo(modo) {
+    clearTimeout(grifoTimer);
+    const bar = barraGrifo();
+    bar.querySelector("#grifoMsg").textContent = modo === "toque" ? "Trocar a cor deste grifo ou apagar:" : "Grifar trecho selecionado como:";
+    bar.hidden = false;
+  }
+  function esconderBarraGrifo() {
+    grifoRange = null; grifoTocado = null;
+    const bar = document.getElementById("grifoBar");
+    if (bar) bar.hidden = true;
+  }
+  document.addEventListener("selectionchange", () => {
+    const sel = document.getSelection();
+    if (grifoCtx && sel && sel.rangeCount && !sel.isCollapsed) {
+      const r = sel.getRangeAt(0);
+      if (txtDe(r.startContainer) || txtDe(r.endContainer)) {
+        grifoRange = r.cloneRange(); grifoTocado = null; mostrarBarraGrifo("selecao"); return;
+      }
+    }
+    // espera um pouco: no celular a seleção some antes do toque no botão chegar
+    if (!grifoTocado) { clearTimeout(grifoTimer); grifoTimer = setTimeout(esconderBarraGrifo, 400); }
+  });
 
   function leiParaJs(lei) {
     const { id, nome, sigla, fonte, nota, dispositivos } = lei;

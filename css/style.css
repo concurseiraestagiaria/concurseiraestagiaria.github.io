@@ -221,3 +221,25 @@ mark { background: var(--accent-soft); color: inherit; padding: 0 .1em; border-r
   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(1.9em - 1px), var(--border) calc(1.9em - 1px), var(--border) 1.9em);
   background-attachment: local; padding-top: .3rem;
 }
+
+/* Marca-texto da lei seca */
+:root { --g-amarelo: rgba(255, 221, 0, .45); --g-verde: rgba(60, 200, 90, .35); --g-rosa: rgba(255, 90, 140, .32); --g-azul: rgba(70, 150, 255, .32); }
+@media (prefers-color-scheme: dark) {
+  :root { --g-amarelo: rgba(255, 221, 0, .32); --g-verde: rgba(60, 200, 90, .32); --g-rosa: rgba(255, 90, 140, .34); --g-azul: rgba(70, 150, 255, .36); }
+}
+mark.grifo { color: inherit; border-radius: 2px; padding: 0 .05em; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.grifo.g-amarelo, .g-dot.g-amarelo, .grifo-btn.g-amarelo { background: var(--g-amarelo); }
+.grifo.g-verde, .g-dot.g-verde, .grifo-btn.g-verde { background: var(--g-verde); }
+.grifo.g-rosa, .g-dot.g-rosa, .grifo-btn.g-rosa { background: var(--g-rosa); }
+.grifo.g-azul, .g-dot.g-azul, .grifo-btn.g-azul { background: var(--g-azul); }
+mark.grifo mark { background: transparent; outline: 2px solid var(--accent); }
+.dispositivo.lido .txt mark.grifo { color: var(--text); }
+span.grifo { padding: 0 .3em; border-radius: 3px; }
+.g-dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: .3em; vertical-align: -.05em; }
+.grifo-dica { margin: -.4rem 0 1rem; }
+.grifo-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 50; width: min(560px, calc(100% - 16px)); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: .6rem .7rem; user-select: none; -webkit-user-select: none; }
+.grifo-bar[hidden] { display: none; }
+.grifo-cores { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
+.grifo-btn { color: var(--text); font-weight: 600; }

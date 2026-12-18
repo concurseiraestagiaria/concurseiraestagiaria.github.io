@@ -37,6 +37,9 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * App de uma tela: o site de estudos roda num WebView, a partir dos arquivos empacotados no app.
@@ -53,6 +56,8 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private ValueCallback<Uri[]> callbackArquivo;
+    private final ExecutorService filaBackup = Executors.newSingleThreadExecutor();
+    private final AtomicReference<String> backupPendente = new AtomicReference<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -298,9 +303,22 @@ public class MainActivity extends Activity {
             }
         }
 
-        /** Um arquivo por dia (sobrescrito a cada alteração); mantém os últimos 14 dias. */
+        /**
+         * Um arquivo por dia (sobrescrito a cada alteração); mantém os últimos 14 dias.
+         * A chamada do JavaScript espera o método Java terminar; gravar no MediaStore pode
+         * levar segundos e, nesse tempo, os toques na página não respondem. Por isso a gravação
+         * vai para uma thread de fundo e só a versão mais recente do progresso é gravada.
+         */
         @JavascriptInterface
-        public synchronized void backupAuto(String json) {
+        public void backupAuto(String json) {
+            if (backupPendente.getAndSet(json) != null) return; // já há gravação na fila: ela pega este json
+            filaBackup.execute(() -> {
+                String atual = backupPendente.getAndSet(null);
+                if (atual != null) gravarBackupAuto(atual);
+            });
+        }
+
+        private void gravarBackupAuto(String json) {
             SharedPreferences p = getSharedPreferences("backup", MODE_PRIVATE);
             String dia = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
             String chave = "uri-" + dia;

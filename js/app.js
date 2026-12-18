@@ -588,13 +588,37 @@ ${esc(x.comentario)}</div>`;
 
     if (!ls.grifos) ls.grifos = {};
     grifoCtx = { lei, ls, busca };
-    const itemHtml = (d, comCheck) => `
-      <div class="dispositivo ${ls.lidos[d.id] ? "lido" : ""}" id="d-${esc(d.id)}">
+    // Artigo longo é dividido em vários trechos: "Art. 5º, IV a IX" → "Art. 5º".
+    const artigoDe = (d) => d.rotulo.split(/,| \(/)[0].trim();
+    // Trechos do mesmo artigo que vêm antes do primeiro trecho da lista (ex.: o caput lido ontem).
+    const contextoDe = (lista) => {
+      if (!lista.length) return [];
+      const ctx = [], art = artigoDe(lista[0]);
+      for (let j = lei.dispositivos.indexOf(lista[0]) - 1; j >= 0 && artigoDe(lei.dispositivos[j]) === art; j--) ctx.unshift(lei.dispositivos[j]);
+      return ctx;
+    };
+    const contextoHtml = (lista) => {
+      const ctx = contextoDe(lista);
+      if (!ctx.length) return "";
+      const quando = (d) => typeof ls.lidos[d.id] === "string" ? `lido em ${dataCurta(ls.lidos[d.id])}` : "ainda não lido";
+      const item = (d) => itemHtml(d, false, `<span class="chip">↩ ${quando(d)}</span>`);
+      const visiveis = ctx.slice(-2), antes = ctx.slice(0, -2);
+      return `<div class="contexto-anterior">
+        <div class="small muted">↩ Começo do ${esc(artigoDe(lista[0]))}, para ler o trecho de hoje no contexto:</div>
+        ${antes.length ? `<details><summary class="small">Ver os ${antes.length} trecho(s) anteriores do artigo</summary>${antes.map(item).join("")}</details>` : ""}
+        ${visiveis.map(item).join("")}
+      </div>`;
+    };
+    // Dias em que houve leitura (mais recente primeiro), sem contar hoje.
+    const diasLidos = unique(Object.values(ls.lidos).filter((v) => typeof v === "string" && v < hoje())).sort().reverse();
+    const itemHtml = (d, comCheck, selo = "") => `
+      <div class="dispositivo ${ls.lidos[d.id] ? "lido" : ""} ${selo ? "anterior" : ""}" ${selo ? "" : `id="d-${esc(d.id)}"`}>
         <div class="row">
           <span class="rot">${esc(d.rotulo)}</span>
           ${d.epigrafe ? `<span class="small muted">${esc(d.epigrafe)}</span>` : ""}
           ${d.quente ? `<span class="chip accent">🔥 muito cobrado</span>` : ""}
           ${d.caiu ? `<span class="chip">📝 caiu: ${esc(d.caiu)}</span>` : ""}
+          ${selo}
           <span class="spacer"></span>
           <button class="star" data-star="${esc(d.id)}" title="Marcar para revisar">${ls.estrelas[d.id] ? "⭐" : "☆"}</button>
         </div>
@@ -614,10 +638,25 @@ ${esc(x.comentario)}</div>`;
         corpo = `<div class="card empty"><h2>Leitura de hoje concluída ✓</h2>
           <p>${feitos.length} trecho(s) lido(s) hoje. Faltam ${restante} na lei.</p>
           <button class="btn" id="maisUm">Ler mais um trecho</button></div>
-          <div class="card">${feitos.map((d) => itemHtml(d, false)).join("")}</div>`;
+          <div class="card">${contextoHtml(feitos)}${feitos.map((d) => itemHtml(d, false)).join("")}</div>`;
       } else {
-        corpo = `<div class="card">${pendentes.map((d) => itemHtml(d, false)).join("")}</div>
+        corpo = `<div class="card">${contextoHtml(pendentes)}${pendentes.map((d) => itemHtml(d, false)).join("")}</div>
           <button class="btn primary" id="concluir" style="width:100%">✓ Concluí a leitura de hoje</button>`;
+      }
+      if (diasLidos.length) corpo += `<p class="small" style="margin-top:1rem"><a href="#/lei/${esc(lei.id)}?aba=dias">← Reler a leitura de ${dataBR(diasLidos[0])} e dias anteriores</a></p>`;
+    } else if (aba === "dias") {
+      const dia = diasLidos.includes(q.get("dia")) ? q.get("dia") : diasLidos[0];
+      if (!dia) corpo = `<div class="card empty">Nenhuma leitura de dias anteriores ainda. Os trechos que você concluir aparecem aqui nos próximos dias.</div>`;
+      else {
+        const i = diasLidos.indexOf(dia), maisAntigo = diasLidos[i + 1], maisNovo = diasLidos[i - 1];
+        const lista = lei.dispositivos.filter((d) => ls.lidos[d.id] === dia);
+        const ir = (d) => `#/lei/${esc(lei.id)}?aba=dias&dia=${d}`;
+        corpo = `<div class="row" style="margin-bottom:1rem">
+            ${maisAntigo ? `<a class="btn sm" href="${ir(maisAntigo)}">← ${dataCurta(maisAntigo)}</a>` : `<button class="btn sm" disabled>←</button>`}
+            <select id="diaSel" style="flex:1">${diasLidos.map((d) => `<option value="${d}" ${d === dia ? "selected" : ""}>${dataBR(d)} · ${lei.dispositivos.filter((x) => ls.lidos[x.id] === d).length} trecho(s)</option>`).join("")}</select>
+            ${maisNovo ? `<a class="btn sm" href="${ir(maisNovo)}">${dataCurta(maisNovo)} →</a>` : `<a class="btn sm" href="#/lei/${esc(lei.id)}?aba=hoje">Hoje →</a>`}
+          </div>
+          <div class="card">${contextoHtml(lista)}${lista.map((d) => itemHtml(d, false)).join("")}</div>`;
       }
     } else if (aba === "grifos") {
       const cor = q.get("cor") || "";
@@ -668,7 +707,7 @@ ${esc(x.comentario)}</div>`;
       <p class="small muted">${lidos} de ${lei.dispositivos.length} trechos lidos (${pct}%) ${lei.fonte ? `· <a href="${esc(lei.fonte)}" target="_blank" rel="noopener">texto oficial</a>` : ""}</p>
       ${lei.nota ? `<p class="small muted">${esc(lei.nota)}</p>` : ""}
       <div class="row" style="margin-bottom:1rem">
-        ${tab("hoje", "📖 Hoje")}${tab("tudo", "Lei completa")}${tab("quentes", "🔥 Mais cobrados")}${tab("estrelas", "⭐ Marcados")}${tab("grifos", "🖍️ Grifados")}
+        ${tab("hoje", "📖 Hoje")}${diasLidos.length ? tab("dias", "📅 Dias anteriores") : ""}${tab("tudo", "Lei completa")}${tab("quentes", "🔥 Mais cobrados")}${tab("estrelas", "⭐ Marcados")}${tab("grifos", "🖍️ Grifados")}
         <span class="spacer"></span>
         <label class="small muted" style="margin:0;font-weight:400">Trechos/dia
           <select id="porDia">${[1, 2, 3, 4, 5, 6, 8, 10, 15].map((n) => `<option ${n === ls.porDia ? "selected" : ""}>${n}</option>`).join("")}</select>
@@ -705,6 +744,8 @@ ${esc(x.comentario)}</div>`;
       e.preventDefault();
       location.hash = `#/lei/${lei.id}?aba=${aba}&busca=${encodeURIComponent(document.getElementById("buscaInput").value)}${q.get("titulo") ? `&titulo=${encodeURIComponent(q.get("titulo"))}` : ""}`;
     };
+    const diaSel = document.getElementById("diaSel");
+    if (diaSel) diaSel.onchange = () => { location.hash = `#/lei/${lei.id}?aba=dias&dia=${diaSel.value}`; };
     const sel = document.getElementById("tituloSel");
     if (sel) sel.onchange = () => {
       location.hash = `#/lei/${lei.id}?aba=${aba}${busca ? `&busca=${encodeURIComponent(busca)}` : ""}${sel.value ? `&titulo=${encodeURIComponent(sel.value)}` : ""}`;

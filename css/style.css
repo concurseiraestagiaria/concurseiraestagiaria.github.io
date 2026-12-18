@@ -129,6 +129,11 @@ label { display: block; font-weight: 600; margin: .75rem 0 .25rem; }
 .dispositivo .tools { margin-top: .4rem; }
 .star { background: none; border: 0; cursor: pointer; font-size: 1.1rem; padding: 0; }
 .dispositivo.lido .txt { color: var(--muted); }
+/* trechos do dia anterior mostrados antes da leitura de hoje, para dar contexto */
+.contexto-anterior { background: var(--surface-2); border-left: 4px solid var(--border); border-radius: 8px; padding: .6rem .8rem; margin-bottom: .6rem; }
+.contexto-anterior .dispositivo { padding: .6rem 0; opacity: .8; }
+.contexto-anterior .dispositivo:last-child { border-bottom: 0; }
+.contexto-anterior details summary { cursor: pointer; margin-top: .4rem; color: var(--accent); }
 mark { background: var(--accent-soft); color: inherit; padding: 0 .1em; border-radius: 3px; }
 
 /* Questões de prova */

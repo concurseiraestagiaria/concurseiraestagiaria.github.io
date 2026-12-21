@@ -135,6 +135,11 @@ label { display: block; font-weight: 600; margin: .75rem 0 .25rem; }
 .contexto-anterior .dispositivo:last-child { border-bottom: 0; }
 .contexto-anterior details summary { cursor: pointer; margin-top: .4rem; color: var(--accent); }
 mark { background: var(--accent-soft); color: inherit; padding: 0 .1em; border-radius: 3px; }
+/* Jurisprudência (#/juris) */
+.juris-card .txt { margin-top: .3rem; }
+.juris-vinc { gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
+a.chip { text-decoration: none; }
+.juris-links { gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
 
 /* Questões de prova */
 .enun { white-space: pre-line; margin: .9rem 0; }

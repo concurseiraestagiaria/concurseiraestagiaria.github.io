@@ -134,14 +134,14 @@ ${esc(x.comentario)}</div>`;
     const { parts, q } = parseHash();
     const rota = parts[0] || "inicio";
     document.querySelectorAll("[data-nav]").forEach((a) => {
-      const ativo = a.dataset.nav === rota || (rota === "lei" && a.dataset.nav === "leis") || (rota === "estudar" && a.dataset.nav === "flashcards") || (rota === "importar" && a.dataset.nav === "leis") || (rota === "questoes" && a.dataset.nav === "provas");
+      const ativo = a.dataset.nav === rota || ((rota === "lei" || rota === "juris") && a.dataset.nav === "leis") || (rota === "estudar" && a.dataset.nav === "flashcards") || (rota === "importar" && a.dataset.nav === "leis") || (rota === "questoes" && a.dataset.nav === "provas");
       a.classList.toggle("active", ativo);
     });
     document.querySelectorAll("[data-nav]").forEach((a) => {
       if ((rota === "diario" && a.dataset.nav === "revisao") || (rota === "treino" && a.dataset.nav === "discursiva")) a.classList.add("active");
     });
     clearInterval(window.__timer); document.onkeydown = null;
-    const views = { inicio: viewInicio, flashcards: viewFlashcards, estudar: viewEstudar, provas: viewProvas, questoes: viewQuestoes, leis: viewLeis, lei: viewLei, importar: viewImportar, meus: viewMeus,
+    const views = { inicio: viewInicio, flashcards: viewFlashcards, estudar: viewEstudar, provas: viewProvas, questoes: viewQuestoes, leis: viewLeis, lei: viewLei, juris: viewJuris, importar: viewImportar, meus: viewMeus,
       revisao: viewRevisao, diario: viewDiario, discursiva: viewDiscursiva, treino: viewTreino };
     (views[rota] || viewInicio)(parts, q);
     window.scrollTo(0, 0);
@@ -170,6 +170,7 @@ ${esc(x.comentario)}</div>`;
     const rv = revisaoDeHoje();
     const nItensRev = rv.principais.reduce((n, r) => n + itensDe(r).length, 0);
     const nFeitosRev = rv.principais.reduce((n, r) => n + itensDe(r).filter((it) => r.checks?.[it.k]).length, 0);
+    const nRelOk = rv.relembrar.filter(({ r, n }) => r.etapas?.[n] === hoje()).length;
     const sem = semanaDisc();
     const diasProva = Math.ceil((new Date(DATA_PROVA + "T12:00") - new Date(hoje() + "T12:00")) / 864e5);
 
@@ -183,7 +184,7 @@ ${esc(x.comentario)}</div>`;
       <p class="muted">Rotina: estudar → anotar no Diário → revisar no dia seguinte (40 min) → 1 discursiva por semana.${diasProva > 0 ? ` <strong>Faltam ${diasProva} dias para a prova do TRF3.</strong>` : ""}</p>
       <div class="grid">
         <a class="tile" href="#/revisao"><div class="muted small">Revisão de hoje · ${state.minutosRevisao} min</div>
-          <div class="big">${rv.principais.length ? (nFeitosRev === nItensRev ? "✓ Feita" : `${nFeitosRev}/${nItensRev}`) : "—"}</div>
+          <div class="big">${rv.principais.length ? (nFeitosRev === nItensRev ? "✓ Feita" : `${nFeitosRev}/${nItensRev}`) : rv.relembrar.length ? (nRelOk === rv.relembrar.length ? "✓ Feita" : `${nRelOk}/${rv.relembrar.length}`) : "—"}</div>
           <div class="small muted">${rv.principais.length ? rv.principais.map((r) => esc(r.materia)).join(" · ") : "Anote no Diário o que estudar hoje"}${rv.relembrar.length ? ` · +${rv.relembrar.length} relembrar` : ""}</div></a>
         <a class="tile" href="#/discursiva"><div class="muted small">Discursiva da semana</div>
           <div class="big">${sem.feita ? "✓ Feita" : "Pendente"}</div>
@@ -192,6 +193,13 @@ ${esc(x.comentario)}</div>`;
         <a class="tile" href="#/estudar?modo=revisao"><div class="muted small">Cards para hoje</div><div class="big">${vencidos + novos}</div><div class="small muted">${vencidos} revisão(ões) · ${novos} novo(s) · ${dominados} dominados</div></a>
         <a class="tile" href="#/provas"><div class="muted small">Questões de prova</div><div class="big">${sq.resp}/${sq.total}</div><div class="small muted">${sq.resp ? `${sq.pct}% de acerto` : "TJMS 2022, 2024 e 2025"}</div></a>
         ${leiHtml}
+        ${colecoes().length ? (() => {
+          const { pendentes, feitos, col, previsto } = jurisDeHoje();
+          const ok = !pendentes.length;
+          return `<a class="tile" href="#/juris"><div class="muted small">Jurisprudência do dia${col ? ` · ${esc(col.curto)}` : ""}</div>
+            <div class="big">${!previsto ? "—" : ok ? "✓ Feito" : pendentes.length + " item(ns)"}</div>
+            <div class="small muted">${!previsto ? "Fim de semana: livre" : ok ? `${feitos.length} lido(s) hoje` : pendentes.map(({ it }) => esc(it.rotulo)).join(" · ")}</div></a>`;
+        })() : ""}
       </div>
       <div class="card" style="margin-top:1rem">
         <h2>Começar agora</h2>
@@ -569,6 +577,19 @@ ${esc(x.comentario)}</div>`;
             <div class="small">${pendentes.length ? `Hoje: ${pendentes.length} trecho(s)` : "✓ Leitura de hoje feita"}</div>
           </a>`;
         }).join("")}
+        ${colecoes().length ? (() => {
+          const { pendentes, col, previsto } = jurisDeHoje();
+          const js = jurisState();
+          const total = colecoes().reduce((n, c) => n + itensLeitura(c).length, 0);
+          const lidos = colecoes().reduce((n, c) => n + itensLeitura(c).filter((it) => js.lidos[it.id]).length, 0);
+          return `<a class="tile" href="#/juris">
+            <div class="chip accent">STF · STJ</div>
+            <h3>⚖️ Jurisprudência</h3>
+            <div class="progress"><span style="width:${Math.round((lidos / (total || 1)) * 100)}%"></span></div>
+            <div class="small muted">${lidos}/${total} itens · súmulas e repetitivos</div>
+            <div class="small">${!previsto ? "Fim de semana: livre" : pendentes.length ? `Hoje: ${pendentes.length} · ${esc(col.curto)}` : "✓ Jurisprudência de hoje feita"}</div>
+          </a>`;
+        })() : ""}
       </div>
       <div class="card" style="margin-top:1rem">
         <h2>Adicionar outra lei</h2>
@@ -618,6 +639,7 @@ ${esc(x.comentario)}</div>`;
           ${d.epigrafe ? `<span class="small muted">${esc(d.epigrafe)}</span>` : ""}
           ${d.quente ? `<span class="chip accent">🔥 muito cobrado</span>` : ""}
           ${d.caiu ? `<span class="chip">📝 caiu: ${esc(d.caiu)}</span>` : ""}
+          ${(() => { const n = jurisDoDispositivo(lei.id, d.id).length; return n ? `<a class="chip accent" href="#/juris?aba=tudo&disp=${esc(lei.id)}:${esc(d.id)}" title="Jurisprudência ligada a este trecho">⚖️ ${n} jurisprudência${n > 1 ? "s" : ""}</a>` : ""; })()}
           ${selo}
           <span class="spacer"></span>
           <button class="star" data-star="${esc(d.id)}" title="Marcar para revisar">${ls.estrelas[d.id] ? "⭐" : "☆"}</button>
@@ -680,6 +702,7 @@ ${esc(x.comentario)}</div>`;
       const titulos = unique(lei.dispositivos.map(tituloDe).filter(Boolean));
       const titulo = q.get("titulo") || "";
       if (titulo) lista = lista.filter((d) => tituloDe(d) === titulo);
+      if (q.get("ver")) lista = lista.filter((d) => d.id === q.get("ver"));
       if (busca) {
         const b = busca.toLowerCase();
         lista = lista.filter((d) => (d.rotulo + " " + (d.epigrafe || "") + " " + d.texto).toLowerCase().includes(b));
@@ -693,6 +716,7 @@ ${esc(x.comentario)}</div>`;
           <option value="">Todos os títulos</option>
           ${titulos.map((t) => `<option ${t === titulo ? "selected" : ""}>${esc(t)}</option>`).join("")}
         </select>` : ""}
+        ${q.get("ver") ? `<p class="small"><a href="#/lei/${esc(lei.id)}?aba=tudo">← Mostrar a lei inteira</a></p>` : ""}
         <div class="card">${lista.length ? lista.map((d) => itemHtml(d, true)).join("") : `<div class="empty">Nada encontrado.</div>`}</div>`;
     }
 
@@ -766,6 +790,197 @@ ${esc(x.comentario)}</div>`;
       const id = b.dataset.toggle;
       if (ls.lidos[id]) delete ls.lidos[id]; else { ls.lidos[id] = hoje(); marcarDiaEstudado(); }
       save(); render();
+    });
+  }
+
+  // ───────── Jurisprudência ─────────
+  // Coleções em data/juris/*.js (window.JURIS), geradas por gerar_juris.py só com texto oficial
+  // (STF/STJ, domínio público ou CC-BY). Comentário do Damásio fica no site deles: aqui só o link.
+  // Leitura diária em rodízio (10–15 min): cada dia da semana tem uma coleção; tema repetitivo "pesa" 2.
+  const RODIZIO = { 1: "sv", 2: "stf-sumulas", 3: "stj-sumulas", 4: "stf-rg", 5: "stj-temas" };
+  const NOMES_RODIZIO = { "sv": "Súmulas Vinculantes", "stf-sumulas": "Súmulas do STF", "stj-sumulas": "Súmulas do STJ", "stf-rg": "Repercussão geral (STF)", "stj-temas": "Repetitivos do STJ" };
+  const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const colecoes = () => window.JURIS || [];
+  const colecao = (id) => colecoes().find((c) => c.id === id);
+  function jurisState() {
+    if (!state.juris) state.juris = { lidos: {}, estrelas: {}, porDia: 4, areas: ["Administrativo", "Constitucional"], ciclos: {} };
+    if (!state.juris.v2) { state.juris.v2 = true; if (!state.juris.areas.includes("Constitucional")) state.juris.areas.push("Constitucional"); } // súmulas do STF entraram depois
+    return state.juris;
+  }
+  // itens que entram na leitura (súmulas do STF/STJ filtradas pelas áreas escolhidas)
+  const COM_AREAS = ["stf-sumulas", "stj-sumulas"];
+  const itensLeitura = (c) => COM_AREAS.includes(c.id) ? c.itens.filter((it) => jurisState().areas.includes(it.area)) : c.itens;
+  const areasJuris = () => unique(colecoes().filter((c) => COM_AREAS.includes(c.id)).flatMap((c) => c.itens.map((it) => it.area))).sort();
+  const pesoDe = (c) => c.peso || 1;
+  const diaSemana = () => new Date(hoje() + "T12:00").getDay();
+  // Coleção do dia; se a do dia ainda não tem conteúdo (ou acabou), segue para a próxima do rodízio com itens pendentes.
+  function colecaoDoDia() {
+    const js = jurisState(), d = diaSemana();
+    if (js.hojeCol && js.hojeCol.dia === hoje() && colecao(js.hojeCol.id)) return { col: colecao(js.hojeCol.id), previsto: RODIZIO[d], trocada: js.hojeCol.trocada };
+    if (!RODIZIO[d]) return { col: null, previsto: null };
+    const ordem = [1, 2, 3, 4, 5].map((n) => RODIZIO[((d - 1 + n - 1) % 5) + 1]);
+    const temPendente = (c) => c && itensLeitura(c).some((it) => !js.lidos[it.id]);
+    const id = ordem.find((id) => temPendente(colecao(id)));
+    return { col: id ? colecao(id) : null, previsto: RODIZIO[d], trocada: id !== RODIZIO[d] };
+  }
+  function jurisDeHoje() {
+    const js = jurisState();
+    const todos = colecoes().flatMap((c) => c.itens.map((it) => ({ it, c })));
+    const feitos = todos.filter(({ it }) => js.lidos[it.id] === hoje());
+    const { col, previsto, trocada } = colecaoDoDia();
+    if (!col) return { feitos, pendentes: [], col, previsto, trocada };
+    const usado = feitos.reduce((n, { c }) => n + pesoDe(c), 0);
+    const extra = js.extra && js.extra.dia === hoje() ? js.extra.n : 0;
+    const n = Math.max(0, Math.floor((js.porDia + extra * pesoDe(col) - usado) / pesoDe(col)));
+    const faltam = itensLeitura(col).filter((it) => !js.lidos[it.id]);
+    return { feitos, pendentes: faltam.slice(0, n).map((it) => ({ it, c: col })), col, previsto, trocada, restante: faltam.length };
+  }
+  // índice lei → dispositivo → itens de jurisprudência ligados
+  let jurisIdx = null;
+  function jurisDoDispositivo(leiId, dId) {
+    if (!jurisIdx) {
+      jurisIdx = {};
+      colecoes().forEach((c) => c.itens.forEach((it) => (it.disp || []).forEach((v) => {
+        const k = v.lei + ":" + v.id; (jurisIdx[k] = jurisIdx[k] || []).push({ it, c });
+      })));
+    }
+    return jurisIdx[leiId + ":" + dId] || [];
+  }
+  function rotuloDisp(v) {
+    const lei = allLeis().find((l) => l.id === v.lei);
+    const d = lei && lei.dispositivos.find((x) => x.id === v.id);
+    return lei && d ? `${lei.sigla}, ${d.rotulo}` : "";
+  }
+  function jurisItemHtml({ it, c }, comCheck) {
+    const js = jurisState();
+    const vinc = (it.disp || []).map((v) => { const r = rotuloDisp(v); return r ? `<a class="chip accent" href="#/lei/${esc(v.lei)}?aba=tudo&ver=${esc(v.id)}">📜 ${esc(r)}</a>` : ""; }).join("");
+    const refs = (it.refs || []).map((r) => `<span class="chip">📜 ${esc(r)}</span>`).join("");
+    return `<div class="dispositivo juris-card ${js.lidos[it.id] ? "lido" : ""}" id="j-${esc(it.id)}">
+      <div class="row">
+        <span class="rot">${esc(it.rotulo)}</span>
+        ${it.area && it.area !== "Súmula Vinculante" ? `<span class="chip">${esc(it.area)}</span>` : ""}
+        ${it.data ? `<span class="small muted">${esc(it.data)}</span>` : ""}
+        <span class="spacer"></span>
+        <button class="star" data-jstar="${esc(it.id)}" title="Marcar para revisar">${js.estrelas[it.id] ? "⭐" : "☆"}</button>
+      </div>
+      ${it.questao ? `<div class="small muted" style="margin-top:.3rem"><strong>Tese firmada:</strong></div>` : ""}
+      <div class="txt">${esc(it.texto)}</div>
+      ${it.questao ? `<details class="small" style="margin-top:.4rem"><summary>Questão julgada</summary>${esc(it.questao)}</details>` : ""}
+      ${it.obs ? `<details class="small" style="margin-top:.4rem"><summary>Observação do STF</summary><div style="white-space:pre-line">${esc(it.obs)}</div></details>` : ""}
+      ${it.nota ? `<div class="small muted" style="margin-top:.3rem">ℹ️ ${esc(it.nota)}</div>` : ""}
+      ${vinc || refs ? `<div class="row juris-vinc">${vinc}${refs}</div>` : ""}
+      <div class="row juris-links">
+        <a class="btn sm" href="${esc(it.damasio)}" target="_blank" rel="noopener">📘 Ler comentário no Damásio ↗</a>
+        ${it.oficial ? `<a class="btn sm" href="${esc(it.oficial)}" target="_blank" rel="noopener">🏛️ Página oficial ↗</a>` : ""}
+        ${comCheck ? `<span class="spacer"></span><button class="btn sm" data-jtoggle="${esc(it.id)}">${js.lidos[it.id] ? "Desmarcar lido" : "Marcar como lido"}</button>` : ""}
+      </div>
+    </div>`;
+  }
+  function viewJuris(_, q) {
+    const js = jurisState();
+    const aba = q.get("aba") || "hoje";
+    const tab = (id, nome) => `<a class="btn sm ${aba === id ? "primary" : ""}" href="#/juris?aba=${id}">${nome}</a>`;
+    const total = colecoes().reduce((n, c) => n + itensLeitura(c).length, 0);
+    const lidos = colecoes().reduce((n, c) => n + itensLeitura(c).filter((it) => js.lidos[it.id]).length, 0);
+    let corpo = "";
+    if (aba === "hoje") {
+      const { feitos, pendentes, col, previsto, trocada, restante } = jurisDeHoje();
+      const aviso = !previsto ? `<div class="card notice small">Fim de semana: sem jurisprudência no rodízio. Se quiser adiantar, use <a href="#/juris?aba=tudo">Tudo</a>.</div>`
+        : trocada && col ? `<div class="card notice small">Hoje seria <strong>${esc(NOMES_RODIZIO[previsto])}</strong>${colecao(previsto) ? " (já lidas)" : " (ainda sem conteúdo no app)"}; seguindo com <strong>${esc(col.nome)}</strong>.${previsto === "stf-rg" ? ` Se sobrar tempo, leia um tema no <a href="https://juris.damasio.com.br/temas/stf" target="_blank" rel="noopener">Damásio Juris ↗</a>.` : ""}</div>` : "";
+      if (col && !pendentes.length && !feitos.length) corpo = `${aviso}<div class="card empty">Nada pendente hoje.</div>`;
+      else if (col && !pendentes.length) corpo = `${aviso}<div class="card empty"><h2>Jurisprudência de hoje concluída ✓</h2>
+          <p>${feitos.length} item(ns) lido(s) hoje. Faltam ${restante} em ${esc(col.curto)}.</p>
+          <button class="btn" id="jMais">Ler mais um</button></div>
+          <div class="card">${feitos.map((x) => jurisItemHtml(x, false)).join("")}</div>`;
+      else if (col) corpo = `${aviso}<p class="small muted">Hoje: <strong>${esc(col.nome)}</strong> · ${restante} pendente(s) nesta coleção.</p>
+          <div class="card">${feitos.map((x) => jurisItemHtml(x, false)).join("")}${pendentes.map((x) => jurisItemHtml(x, false)).join("")}</div>
+          <button class="btn primary" id="jConcluir" style="width:100%">✓ Concluí a jurisprudência de hoje</button>`;
+      else corpo = aviso || `<div class="card empty"><h2>Você leu tudo! 🏆</h2><p>Comece outra volta em uma coleção na aba Tudo.</p></div>`;
+    } else if (aba === "estrelas") {
+      const lista = colecoes().flatMap((c) => c.itens.filter((it) => js.estrelas[it.id]).map((it) => ({ it, c })));
+      corpo = lista.length ? `<div class="card">${lista.map((x) => jurisItemHtml(x, true)).join("")}</div>` : `<div class="card empty">Nenhum item marcado. Toque na ☆ para guardar aqui.</div>`;
+    } else {
+      const disp = q.get("disp");
+      const colId = q.get("col") || "";
+      const busca = (q.get("busca") || "").trim();
+      let lista, titulo = "";
+      if (disp) {
+        const [leiId, dId] = disp.split(":");
+        lista = jurisDoDispositivo(leiId, dId);
+        titulo = `<p class="small">Ligado a <strong>${esc(rotuloDisp({ lei: leiId, id: dId }))}</strong> · <a href="#/lei/${esc(leiId)}?aba=tudo&ver=${esc(dId)}">ver na lei seca</a> · <a href="#/juris?aba=tudo">ver tudo</a></p>`;
+      } else {
+        const cs = colId ? [colecao(colId)].filter(Boolean) : colecoes();
+        lista = cs.flatMap((c) => (colId ? c.itens : itensLeitura(c)).map((it) => ({ it, c })));
+        if (COM_AREAS.includes(colId) && q.get("area")) lista = lista.filter(({ it }) => it.area === q.get("area"));
+        if (busca) { const b = busca.toLowerCase(); lista = lista.filter(({ it }) => (it.rotulo + " " + it.texto + " " + (it.questao || "")).toLowerCase().includes(b)); }
+      }
+      const link = (extra) => { const u = new URLSearchParams(q); u.set("aba", "tudo"); Object.entries(extra).forEach(([k, v]) => v ? u.set(k, v) : u.delete(k)); return "#/juris?" + u.toString(); };
+      const areas = colId ? unique(colecao(colId)?.itens.map((it) => it.area) || []).sort() : [];
+      const MAX = 60;
+      corpo = `${titulo}${disp ? "" : `
+        <form id="jBusca" class="row" style="margin-bottom:.6rem">
+          <input id="jBuscaInput" type="search" placeholder="Buscar (ex.: concurso, servidor, nepotismo)" value="${esc(busca)}" style="flex:1">
+          <button class="btn">Buscar</button>
+        </form>
+        <div class="row" style="flex-wrap:wrap;gap:.4rem;margin-bottom:.6rem">
+          <a class="btn sm ${!colId ? "primary" : ""}" href="${link({ col: null, area: null })}">Todas</a>
+          ${colecoes().map((c) => `<a class="btn sm ${colId === c.id ? "primary" : ""}" href="${link({ col: c.id, area: null })}">${esc(c.curto)}</a>`).join("")}
+        </div>
+        ${COM_AREAS.includes(colId) ? `<div class="row" style="flex-wrap:wrap;gap:.4rem;margin-bottom:.6rem">${areas.map((a) => `<a class="chip ${q.get("area") === a ? "accent" : ""}" href="${link({ area: q.get("area") === a ? null : a })}">${esc(a)}</a>`).join("")}</div>` : ""}`}
+        <p class="small muted">${lista.length} item(ns)${lista.length > MAX ? ` — mostrando ${MAX}; use a busca para achar outros` : ""}.</p>
+        <div class="card">${lista.length ? lista.slice(0, MAX).map((x) => jurisItemHtml(x, true)).join("") : `<div class="empty">Nada encontrado.</div>`}</div>`;
+    }
+    const areas = areasJuris();
+    $app.innerHTML = `
+      <a href="#/leis" class="small">← Lei seca</a>
+      <h1 style="margin-top:.5rem">⚖️ Jurisprudência</h1>
+      <div class="card notice small">📌 Material de estudo; confira o texto atual na fonte oficial. Súmulas antigas podem ter sido superadas, e a área de cada item é uma classificação automática.</div>
+      <div class="progress" style="margin:.4rem 0"><span style="width:${Math.round((lidos / (total || 1)) * 100)}%"></span></div>
+      <p class="small muted">${lidos} de ${total} itens lidos · rodízio: ${[1, 2, 3, 4, 5].map((d) => `<span class="${diaSemana() === d ? "" : "muted"}">${DIAS_SEMANA[d]} ${esc(NOMES_RODIZIO[RODIZIO[d]])}${colecao(RODIZIO[d]) ? "" : " (sem fonte aberta ainda)"}</span>`).join(" · ")}</p>
+      <div class="row" style="flex-wrap:wrap;gap:.4rem;margin:.6rem 0">
+        ${tab("hoje", "📖 Hoje")}${tab("tudo", "Tudo")}${tab("estrelas", "⭐ Marcados")}
+        <span class="spacer"></span>
+        <label class="small">Por dia <select id="jPorDia">${[2, 4, 6, 8].map((n) => `<option value="${n}" ${n === js.porDia ? "selected" : ""}>${n === 4 ? "4 (~10–15 min)" : n}</option>`).join("")}</select></label>
+      </div>
+      ${aba === "hoje" ? `<details class="small" style="margin-bottom:.6rem"><summary>Áreas das súmulas (STF e STJ) que entram na leitura</summary>
+        <div class="row" style="flex-wrap:wrap;gap:.6rem;margin-top:.4rem">${areas.map((a) => `<label><input type="checkbox" data-jarea="${esc(a)}" ${js.areas.includes(a) ? "checked" : ""}> ${esc(a)}</label>`).join("")}</div></details>` : ""}
+      ${corpo}
+      <div class="small muted" style="margin-top:1rem">
+        <p><strong>Fontes:</strong> ${colecoes().map((c) => `${esc(c.nome)} — ${esc(c.fonte)}`).join("<br>")}</p>
+        <p>Julgados comentados (para ler no site deles): <a href="https://juris.damasio.com.br/jurisprudencia/tribunal/stf" target="_blank" rel="noopener">STF ↗</a> · <a href="https://juris.damasio.com.br/jurisprudencia/tribunal/stj" target="_blank" rel="noopener">STJ ↗</a> · <a href="https://juris.damasio.com.br/temas/stf" target="_blank" rel="noopener">Repercussão geral ↗</a></p>
+        <p>Os botões “Ler comentário no Damásio” abrem o <a href="https://juris.damasio.com.br" target="_blank" rel="noopener">Damásio Juris</a>; o comentário é conteúdo deles e não é copiado para o app.</p>
+      </div>`;
+
+    const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+    document.getElementById("jPorDia").onchange = (e) => { js.porDia = +e.target.value; save(); render(); };
+    on("jConcluir", () => {
+      const { pendentes, col, trocada } = jurisDeHoje();
+      js.hojeCol = { dia: hoje(), id: col.id, trocada };
+      pendentes.forEach(({ it }) => js.lidos[it.id] = hoje());
+      marcarDiaEstudado(); save(); render(); scrollTo(0, 0);
+    });
+    on("jMais", () => { const n = js.extra && js.extra.dia === hoje() ? js.extra.n : 0; js.extra = { dia: hoje(), n: n + 1 }; save(); render(); });
+    const form = document.getElementById("jBusca");
+    if (form) form.onsubmit = (e) => {
+      e.preventDefault();
+      const u = new URLSearchParams(q); u.set("aba", "tudo"); const v = document.getElementById("jBuscaInput").value.trim();
+      if (v) u.set("busca", v); else u.delete("busca");
+      location.hash = "#/juris?" + u.toString();
+    };
+    $app.querySelectorAll("[data-jarea]").forEach((cb) => cb.onchange = () => {
+      const a = cb.dataset.jarea;
+      js.areas = cb.checked ? unique([...js.areas, a]) : js.areas.filter((x) => x !== a);
+      save(); render();
+    });
+    $app.querySelectorAll("[data-jstar]").forEach((b) => b.onclick = () => {
+      const id = b.dataset.jstar;
+      if (js.estrelas[id]) delete js.estrelas[id]; else js.estrelas[id] = true;
+      save(); b.textContent = js.estrelas[id] ? "⭐" : "☆";
+    });
+    $app.querySelectorAll("[data-jtoggle]").forEach((b) => b.onclick = () => {
+      const id = b.dataset.jtoggle;
+      if (js.lidos[id]) delete js.lidos[id]; else { js.lidos[id] = hoje(); marcarDiaEstudado(); }
+      save(); const y = scrollY; render(); scrollTo(0, y);
     });
   }
 
@@ -1169,7 +1384,7 @@ ${esc(x.comentario)}</div>`;
 
     const relembrarHtml = relembrar.length ? `
       <div class="card">
-        <h2>${tPrincipal}–${total} min — Relembrar rápido</h2>
+        <h2>${principais.length ? `${tPrincipal}–${total} min — ` : ""}Relembrar rápido</h2>
         <p class="small muted">Assuntos de 7 e 30 dias atrás. Leia os títulos, tente lembrar os pontos e só depois abra para conferir.</p>
         ${relembrar.map(({ r, n }) => {
           const ok = r.etapas?.[n] === hoje();
@@ -1244,6 +1459,18 @@ ${esc(x.comentario)}</div>`;
       ${relembrarHtml}
       ${atrasadasHtml}`;
 
+    // Relembrar e pular existem mesmo sem revisão principal no dia: ligar antes do return.
+    $app.querySelectorAll("[data-relembrei]").forEach((b) => b.onclick = (e) => {
+      e.preventDefault();
+      const r = state.registros.find((x) => x.id === b.dataset.relembrei);
+      r.etapas = r.etapas || {}; r.etapas[b.dataset.n] = hoje();
+      marcarDiaEstudado(); save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+    });
+    $app.querySelectorAll("[data-pular]").forEach((b) => b.onclick = () => {
+      const r = state.registros.find((x) => x.id === b.dataset.pular);
+      r.etapas = r.etapas || {}; r.etapas[1] = "pulado"; save(); render();
+    });
+
     if (vazio) return;
     const atualizar = (min) => $app.querySelectorAll(".bloco").forEach((b) =>
       b.classList.toggle("agora", min >= +b.dataset.ini && min < +b.dataset.fim));
@@ -1284,16 +1511,6 @@ ${esc(x.comentario)}</div>`;
       principais.forEach((r) => { const ck = checksDe(r); itensDe(r).forEach((it) => ck[it.k] = true); concluirSe(r); });
       marcarDiaEstudado(); save(); render();
     };
-    $app.querySelectorAll("[data-relembrei]").forEach((b) => b.onclick = (e) => {
-      e.preventDefault();
-      const r = state.registros.find((x) => x.id === b.dataset.relembrei);
-      r.etapas = r.etapas || {}; r.etapas[b.dataset.n] = hoje();
-      marcarDiaEstudado(); save(); const y = window.scrollY; render(); window.scrollTo(0, y);
-    });
-    $app.querySelectorAll("[data-pular]").forEach((b) => b.onclick = () => {
-      const r = state.registros.find((x) => x.id === b.dataset.pular);
-      r.etapas = r.etapas || {}; r.etapas[1] = "pulado"; save(); render();
-    });
   }
 
   // ───────── Diário de estudo ─────────
